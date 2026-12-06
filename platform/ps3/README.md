@@ -2,37 +2,11 @@
 
 A PlayStation 3 port of [FAKE-08](https://github.com/jtothebell/fake-08), the homebrew PICO-8 emulator, built with PSL1GHT. It runs PICO-8 carts (`.p8` and `.p8.png`) on a PS3 with custom firmware or HEN, and in the RPCS3 emulator.
 
-Tested on a real PS3 (HFW 4.91 + HEN) with Celeste, Five Nights at Freddy's (PICO-8) and others, and in RPCS3 0.0.43.
-
 > **Images notice:** the XMB icon (`ICON0.PNG`, from `icon-source.png`) and XMB background (`pkgfiles/PIC1.PNG`, from `pic1-source.png`) are PICO-8 artwork that **I did not make and do not own**. They are included only to make the app look nice in the XMB. If you are the owner and want them removed, open an issue or contact me and I will take them down right away, no questions asked.
 >
 > FAKE-08 is not affiliated with or supported by Lexaloffle Games, the makers of PICO-8. Please buy PICO-8 to support them: https://www.lexaloffle.com/pico-8.php
 
-## Install
-
-1. Install `FAKE08.pkg` on the PS3 (for example, copy it to the console over FTP with webMAN MOD and install it from Package Manager).
-2. Put your carts in `/dev_hdd0/pico8/carts/` (the folder is created on first launch). Subfolders work too.
-3. Launch **FAKE-08** from the Game column.
-
-Settings, save data (`cdata/`) and the log (`pico.log`) live in `/dev_hdd0/pico8/`.
-
-## Controls
-
-| PS3 | Does |
-| --- | --- |
-| D-pad / left stick | PICO-8 directions |
-| Cross or Triangle | ❎ (X) |
-| Circle or Square | 🅾️ (O) |
-| START | Pause menu |
-| SELECT | Cycle screen size (pixel perfect, stretch, ...) |
-| SELECT + START | Quit to the XMB |
-| R3 (click right stick) | CRT filter on/off (scanlines, rounded corners, softer colors) |
-| L1 (cart menu) | Switch between the classic text menu and the visual cart browser |
-| Right stick / R2 / L2 | Mouse cursor / left click / right click, for carts that use the PICO-8 devkit mouse |
-
-### Visual cart browser
-
-Press **L1** in the cart menu to switch to a carousel of cartridges that shows each cart's label art, title and author. Left/right moves one cart, up/down jumps five, Cross plays (or opens a folder), Circle goes back up a folder. Your choice of menu and the last cart you played are remembered.
+Install steps and controls are in the [main README](../../README.md). This page is about building it.
 
 ## Building
 
