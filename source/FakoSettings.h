@@ -72,7 +72,7 @@ function _init()
 			{
 				name = 'menu style',
 				vn = 'menustyle',
-				ch ={'classic','fancy','list'}
+				ch ={'classic','visual'}
 			},
 			{
 				name = 'bg color',

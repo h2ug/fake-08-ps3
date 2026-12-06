@@ -169,6 +169,9 @@ class Vm {
     void loadLabel(string filename, bool mini, int minioffset);
     
     string getLuaLine(string filename, int linenumber);
+
+    //visual cart browser: 64x64 label into a quadrant of upper memory + title lines
+    bool loadCartInfo(string filename, int sheet, int quadrant, string& line1, string& line2);
     
     string getCartBreadcrumb();
     string getCartParam();

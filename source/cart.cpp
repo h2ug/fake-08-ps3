@@ -207,6 +207,14 @@ bool Cart::loadCartFromPng(std::vector<unsigned char> image) {
         }
     }
 
+    // keep the label (drawn at 16,24 in the 160x205 cart image) for the visual cart browser
+    if (imageBytes >= 160 * 205 * 4) {
+        LabelRGBA.resize(128 * 128 * 4);
+        for (int y = 0; y < 128; y++) {
+            memcpy(&LabelRGBA[y * 128 * 4], &image[((y + 24) * 160 + 16) * 4], 128 * 4);
+        }
+    }
+
     uint8_t compression = 0;
 
     if (CartLuaData[0] == '\0' && CartLuaData[1] == 'p' && CartLuaData[2] == 'x' && CartLuaData[3] == 'a'){

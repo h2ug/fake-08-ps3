@@ -51,3 +51,5 @@ platform/libretro/libs/
 platform/libretro/obj/
 .DS_Store
 
+platform/ps3/*.self
+platform/ps3/*.pkg

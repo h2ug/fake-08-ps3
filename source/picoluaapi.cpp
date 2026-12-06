@@ -1542,3 +1542,35 @@ int getlualine(lua_State *L) {
 	
 	return 1;
 }
+
+
+// __cartinfo(filename, sheet, quadrant) -> haslabel, line1, line2 (visual cart browser)
+int cartinfo(lua_State *L) {
+	std::string filename = lua_isstring(L, 1) ? lua_tolstring(L, 1, nullptr) : "";
+	int sheet = (int)lua_tonumber(L, 2);
+	int quadrant = (int)lua_tonumber(L, 3);
+	std::string line1, line2;
+	bool hasLabel = _vmForLuaApi->loadCartInfo(filename, sheet, quadrant, line1, line2);
+	lua_pushboolean(L, hasLabel);
+	lua_pushstring(L, line1.c_str());
+	lua_pushstring(L, line2.c_str());
+	return 3;
+}
+
+extern bool menuSwitchPressed;
+// __menuswitchp() -> true once per press of the host's menu-switch button (PS3: L1)
+int menuswitchp(lua_State *L) {
+	lua_pushboolean(L, menuSwitchPressed);
+	menuSwitchPressed = false;
+	return 1;
+}
+
+extern std::string biosStateString;
+// __biosstate([str]) -> the stored string; stores str first when given. Kept across carts.
+int biosstate(lua_State *L) {
+	if (lua_isstring(L, 1)) {
+		biosStateString = lua_tolstring(L, 1, nullptr);
+	}
+	lua_pushstring(L, biosStateString.c_str());
+	return 1;
+}

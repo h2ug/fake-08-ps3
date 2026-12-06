@@ -118,6 +118,9 @@ int installpackins(lua_State *L);
 int loadlabel(lua_State *L);
 
 int getlualine(lua_State *L);
+int cartinfo(lua_State *L);
+int menuswitchp(lua_State *L);
+int biosstate(lua_State *L);
 
 //system functions
 

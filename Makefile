@@ -51,6 +51,9 @@ clean-gcw0:
 clean-gkd:
 	@$(MAKE) -C platform/gcw0 GKD=1 clean
 
+clean-ps3:
+	@$(MAKE) -C platform/ps3 clean
+
 clean-miyoomini:
 	@$(MAKE) -C platform/miyoomini clean
 
@@ -95,6 +98,9 @@ miyoomini:
 
 windows:
 	@$(MAKE) -C platform/windows
+
+ps3:
+	@$(MAKE) pkg -C platform/ps3
 
 clean-tests:
 	@$(MAKE) -C test clean

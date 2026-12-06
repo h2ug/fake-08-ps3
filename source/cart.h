@@ -58,6 +58,8 @@ class Cart {
     std::string SfxString;
     std::string MusicString;
     std::string LabelString;
+    // .p8.png carts: the 128x128 label as it appears in the image (RGBA), empty otherwise
+    std::vector<uint8_t> LabelRGBA;
 
     CartRomData CartRom;
     

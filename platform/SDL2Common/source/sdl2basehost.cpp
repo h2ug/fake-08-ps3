@@ -3,6 +3,7 @@
 #include <string.h>
 #include <dirent.h>
 #include <errno.h>
+#include <math.h>
 
 #include <fstream>
 #include <iostream>
@@ -67,11 +68,192 @@ int joystickCount = 0;
 
 bool audioInitialized = false;
 
+#ifdef __PS3__
+#include "SimpleIni.h"
+extern CSimpleIniA settingsIni;   // hostCommonFunctions.cpp
+
+// ---------------------------------------------------------------------------------------------
+// CRT filter (PS3). The PSL1GHT renderer can't blend (its RenderCopy is a plain RSX scaled
+// copy), so the effect is drawn on the CPU straight into a screen-sized texture: scanlines,
+// a soft RGB aperture mask, a vignette and rounded corners. Every shade factor is baked into a
+// per-frame lookup table, so each output pixel is a single table read.
+// Toggled with R3 (see PS3Host.cpp); the choice is saved as "crt" in settings.ini.
+// ---------------------------------------------------------------------------------------------
+bool crtEnabled = false;
+bool crtTogglePressed = false;
+
+#define CRT_SCAN_LEVELS  4   // brightness steps across one pico pixel row
+#define CRT_VBANDS       8   // vertical vignette steps
+#define CRT_PHASES       3   // aperture mask: R, G, B stripes
+#define CRT_HBANDS       8   // horizontal vignette steps
+#define CRT_ROWCLASSES   (CRT_SCAN_LEVELS * CRT_VBANDS)
+#define CRT_COLCOMBOS    (CRT_PHASES * CRT_HBANDS)
+
+static SDL_Texture* crtTexture = NULL;
+static int crtTexW = 0, crtTexH = 0;          // allocated size (whole window, width padded)
+static int crtW = 0, crtH = 0;                // size the tables were built for
+static int crtSrcW = 0, crtSrcH = 0;          // pico area (64 or 128) they were built for
+static uint8_t*  crtPxMap = NULL;             // output x -> pico x
+static uint16_t* crtColOff = NULL;            // output x -> column combo * 16
+static uint8_t*  crtPyMap = NULL;             // output y -> pico y
+static uint8_t*  crtRowClass = NULL;          // output y -> row class
+static uint16_t* crtCut = NULL;               // output y -> black pixels at each end (corners)
+// shade per channel, 0..256, for [row class][column combo]
+static uint16_t crtShade[CRT_ROWCLASSES][CRT_COLCOMBOS][3];
+static uint32_t crtLut[CRT_ROWCLASSES][CRT_COLCOMBOS][16];
+static uint8_t  crtNib[128 * 128];
+
+static void crtFreeTables() {
+    free(crtPxMap); free(crtColOff); free(crtPyMap); free(crtRowClass); free(crtCut);
+    crtPxMap = crtPyMap = crtRowClass = NULL;
+    crtColOff = crtCut = NULL;
+    crtW = crtH = 0;
+}
+
+// vignette falloff for t in -1..1: 1 in the middle, about 0.8 at the very edge
+static float crtVignette(float t) {
+    float t2 = t * t;
+    return 1.0f - 0.2f * t2 * t2;
+}
+
+static void crtBuildTables(int w, int h, int srcW, int srcH) {
+    crtFreeTables();
+    crtPxMap    = (uint8_t*)  malloc(w);
+    crtColOff   = (uint16_t*) malloc(w * sizeof(uint16_t));
+    crtPyMap    = (uint8_t*)  malloc(h);
+    crtRowClass = (uint8_t*)  malloc(h);
+    crtCut      = (uint16_t*) malloc(h * sizeof(uint16_t));
+    crtW = w; crtH = h; crtSrcW = srcW; crtSrcH = srcH;
+
+    float vmin = crtVignette(1.0f);
+    for (int x = 0; x < w; x++) {
+        crtPxMap[x] = (uint8_t)(x * srcW / w);
+        float v = crtVignette((x + 0.5f) * 2.0f / w - 1.0f);
+        int band = (int)((1.0f - v) / (1.0f - vmin) * (CRT_HBANDS - 1) + 0.5f);
+        // the stripes are 1 output pixel wide when a pico pixel spans 3+ of them, else off
+        int phase = (w >= srcW * 3) ? (x % CRT_PHASES) : 0;
+        crtColOff[x] = (uint16_t)((band * CRT_PHASES + phase) * 16);
+    }
+
+    // rounded corners, radius ~1/20 of the shorter side
+    int radius = (w < h ? w : h) / 20;
+    for (int y = 0; y < h; y++) {
+        crtPyMap[y] = (uint8_t)(y * srcH / h);
+        // position inside the pico row, 0..1 (scanline gap at the bottom of each row)
+        float frac = ((y * srcH) % h + 0.5f * srcH) / (float)h;
+        int level = (int)(frac * CRT_SCAN_LEVELS);
+        if (level >= CRT_SCAN_LEVELS) level = CRT_SCAN_LEVELS - 1;
+        if (h < srcH * 2) level = 0;   // no room for scanlines
+        float v = crtVignette((y + 0.5f) * 2.0f / h - 1.0f);
+        int band = (int)((1.0f - v) / (1.0f - vmin) * (CRT_VBANDS - 1) + 0.5f);
+        crtRowClass[y] = (uint8_t)(band * CRT_SCAN_LEVELS + level);
+
+        int cut = 0;
+        int dy = y < radius ? radius - y : (y >= h - radius ? y - (h - radius - 1) : 0);
+        if (dy > 0) {
+            float dx = sqrtf((float)(radius * radius - dy * dy));
+            cut = radius - (int)dx;
+        }
+        crtCut[y] = (uint16_t)cut;
+    }
+
+    // scanline brightness by position in the pico row: full, full, a bit dimmer, dark gap
+    static const float scan[CRT_SCAN_LEVELS] = { 1.08f, 1.08f, 0.92f, 0.55f };
+    // aperture mask: each stripe keeps its own channel, dims the other two a little
+    static const float mask[CRT_PHASES][3] = {
+        { 1.0f, 0.82f, 0.82f }, { 0.82f, 1.0f, 0.82f }, { 0.82f, 0.82f, 1.0f } };
+    bool useMask = w >= srcW * 3;
+    for (int rc = 0; rc < CRT_ROWCLASSES; rc++) {
+        int vband = rc / CRT_SCAN_LEVELS, level = rc % CRT_SCAN_LEVELS;
+        float vv = 1.0f - (1.0f - vmin) * vband / (CRT_VBANDS - 1);
+        for (int cc = 0; cc < CRT_COLCOMBOS; cc++) {
+            int hband = cc / CRT_PHASES, phase = cc % CRT_PHASES;
+            float hv = 1.0f - (1.0f - vmin) * hband / (CRT_HBANDS - 1);
+            for (int ch = 0; ch < 3; ch++) {
+                float s = scan[level] * vv * hv * (useMask ? mask[phase][ch] * 1.1f : 1.0f);
+                crtShade[rc][cc][ch] = (uint16_t)(s * 256.0f + 0.5f);
+            }
+        }
+    }
+}
+
+static inline uint8_t crtMul(uint8_t c, uint16_t s) {
+    uint32_t v = ((uint32_t)c * s) >> 8;
+    return v > 255 ? 255 : (uint8_t)v;
+}
+
+// Draws the frame through the CRT filter into crtTexture, sized like DestR. Returns false if
+// the texture can't be made, in which case the caller draws the plain frame instead.
+static bool crtDrawFrame(const Color* palette, uint8_t* screenPaletteMap) {
+    if (!crtTexture) {
+        crtTexW = (_windowWidth + 15) & ~15;   // keep the pitch a multiple of 64 bytes
+        crtTexH = _windowHeight;
+        crtTexture = SDL_CreateTexture(renderer, _pixelFormat, SDL_TEXTUREACCESS_STREAMING, crtTexW, crtTexH);
+        if (!crtTexture) {
+            Logger_Write("CRT texture %dx%d failed: %s\n", crtTexW, crtTexH, SDL_GetError());
+            crtEnabled = false;
+            return false;
+        }
+    }
+    int w = DestR.w < crtTexW ? DestR.w : crtTexW;
+    int h = DestR.h < crtTexH ? DestR.h : crtTexH;
+    if (w != crtW || h != crtH || SrcR.w != crtSrcW || SrcR.h != crtSrcH) {
+        crtBuildTables(w, h, SrcR.w, SrcR.h);
+    }
+
+    for (int c = 0; c < 16; c++) {
+        Color col = palette[screenPaletteMap[c] & 0x8f];
+        for (int rc = 0; rc < CRT_ROWCLASSES; rc++) {
+            for (int cc = 0; cc < CRT_COLCOMBOS; cc++) {
+                const uint16_t* s = crtShade[rc][cc];
+                crtLut[rc][cc][c] = 0xFF000000u | ((Uint32)crtMul(col.Red, s[0]) << 16)
+                                  | ((Uint32)crtMul(col.Green, s[1]) << 8) | crtMul(col.Blue, s[2]);
+            }
+        }
+    }
+
+    void* px; int texPitch;
+    if (SDL_LockTexture(crtTexture, NULL, &px, &texPitch) != 0) {
+        return false;
+    }
+    for (int y = 0; y < h; y++) {
+        Uint32* out = (Uint32*)((Uint8*)px + y * texPitch);
+        const uint8_t* src = crtNib + crtPyMap[y] * 128;
+        const uint32_t* lut = &crtLut[crtRowClass[y]][0][0];
+        int cut = crtCut[y];
+        int x = 0;
+        for (; x < cut; x++) out[x] = 0xFF000000u;
+        for (; x < w - cut; x++) out[x] = lut[crtColOff[x] + src[crtPxMap[x]]];
+        for (; x < w; x++) out[x] = 0xFF000000u;
+    }
+    SDL_UnlockTexture(crtTexture);
+
+    SDL_Rect src = { 0, 0, w, h };
+    SDL_Rect dst = { DestR.x, DestR.y, w, h };
+    SDL_RenderCopy(renderer, crtTexture, &src, &dst);
+    return true;
+}
+
+static void crtCleanup() {
+    if (crtTexture) {
+        SDL_DestroyTexture(crtTexture);
+        crtTexture = NULL;
+    }
+    crtFreeTables();
+}
+#endif
+
 
 void postFlipFunction(){
     // We're done rendering, so we end the frame here.
     SDL_UnlockTexture(texture);
+#ifdef __PS3__
+    // The PSL1GHT SDL2 renderer silently ignores SDL_RenderCopyEx (nothing is drawn), so
+    // drawFrame applies the flip/rotation modes itself and the frame is drawn with RenderCopy.
+    SDL_RenderCopy(renderer, texture, &SrcR, &DestR);
+#else
     SDL_RenderCopyEx(renderer, texture, &SrcR, &DestR, textureAngle, NULL, flip);
+#endif
 
     SDL_RenderPresent(renderer);
 }
@@ -93,7 +275,7 @@ void audioSetup(){
 
     SDL_memset(&want, 0, sizeof(want)); /* or SDL_zero(want) */
     want.freq = SAMPLERATE;
-    want.format = AUDIO_S16;
+    want.format = AUDIO_S16SYS; // native endian: Audio::FillAudioBuffer writes host int16
     want.channels = 2;
     want.samples = 512;  // Lower buffer size for reduced audio latency (~23ms vs ~186ms)
     want.callback = FillAudioDeviceBuffer;
@@ -186,7 +368,12 @@ void Host::setPlatformParams(
 
 
 void Host::oneTimeSetup(Audio* audio){
+#ifdef __PS3__
+    // the PS3 host reads the pads itself (ioPadGetData only reports changes, so two readers would steal events)
+    if (SDL_Init(SDL_INIT_VIDEO | SDL_INIT_AUDIO | SDL_INIT_TIMER) != 0)
+#else
     if (SDL_Init(SDL_INIT_EVERYTHING) != 0)
+#endif
     {
         fprintf(stderr, "SDL could not initialize\n");
         return;
@@ -236,6 +423,9 @@ void Host::oneTimeSetup(Audio* audio){
     currKHeld = 0;
 
     loadSettingsIni();
+#ifdef __PS3__
+    crtEnabled = settingsIni.GetLongValue("settings", "crt", 0) != 0;
+#endif
 
     _changeStretch(stretch);
 
@@ -246,10 +436,16 @@ void Host::oneTimeSetup(Audio* audio){
 }
 
 void Host::oneTimeCleanup(){
+#ifdef __PS3__
+    settingsIni.SetLongValue("settings", "crt", crtEnabled ? 1 : 0);
+#endif
     saveSettingsIni();
 
     audioCleanup();
 
+#ifdef __PS3__
+    crtCleanup();
+#endif
     SDL_DestroyTexture(texture);
     SDL_DestroyRenderer(renderer);
     SDL_DestroyWindow(window);
@@ -262,6 +458,9 @@ void Host::setTargetFps(int targetFps){
 
 void Host::changeStretch(){
     if (stretchKeyPressed && resizekey == YesResize) {
+        // consume the press: this runs every frame but 30 fps carts only rescan input
+        // every other frame, which would otherwise apply one press twice
+        stretchKeyPressed = false;
         StretchOption newStretch = stretch;
 
         if (stretch == PixelPerfectStretch) {
@@ -330,18 +529,47 @@ void Host::drawFrame(uint8_t* picoFb, uint8_t* screenPaletteMap, uint8_t drawMod
 
     SDL_LockTexture(texture, NULL, &pixels, &pitch);
 
+#ifdef __PS3__
+    // No SDL_RenderCopyEx on PSL1GHT (see postFlipFunction): apply the flip and rotation
+    // modes here. Output pixel (x, y) shows pico pixel (sx0 + x*dxx + y*dyx, sy0 + x*dxy + y*dyy),
+    // matching what RenderCopyEx does on the other platforms (its angles are clockwise).
+    int sx0 = 0, sy0 = 0, dxx = 1, dyx = 0, dxy = 0, dyy = 1;
+    switch (drawMode) {
+        case 129: sx0 = 127; dxx = -1; break;                                // flip horizontally
+        case 130: sy0 = 127; dyy = -1; break;                                // flip vertically
+        case 131: case 134: sx0 = 127; dxx = -1; sy0 = 127; dyy = -1; break; // both flips / 180
+        case 133: dxx = 0; dyx = 1; sy0 = 127; dxy = -1; dyy = 0; break;     // 90 clockwise
+        case 135: sx0 = 127; dxx = 0; dyx = -1; dxy = 1; dyy = 0; break;     // 270 clockwise
+        default: break;
+    }
+#endif
+
+#ifdef __PS3__
+    if (crtTogglePressed) {
+        crtTogglePressed = false;
+        crtEnabled = !crtEnabled;
+    }
+    bool crt = crtEnabled;
+#endif
+
     for (int y = 0; y < PicoScreenHeight; y ++){
         for (int x = 0; x < PicoScreenWidth; x ++){
+#ifdef __PS3__
+            uint8_t c = getPixelNibble(sx0 + x*dxx + y*dyx, sy0 + x*dxy + y*dyy, picoFb);
+            if (crt) {
+                crtNib[y * 128 + x] = c;
+                continue;
+            }
+#else
             uint8_t c = getPixelNibble(x, y, picoFb);
+#endif
             // Apply 0x8F mask per PICO-8 spec: system color indices are masked with 0x8F
             // This maps values like 149 to valid palette indices (149 & 0x8F = 133)
             Color col = _paletteColors[screenPaletteMap[c] & 0x8f];
 
-            base = ((Uint8 *)pixels) + (4 * ( y * PicoScreenHeight + x));
-            base[0] = col.Blue;
-            base[1] = col.Green;
-            base[2] = col.Red;
-            base[3] = col.Alpha;
+            // write as a native 32-bit ARGB value so it is correct on big endian (PS3) too
+            base = ((Uint8 *)pixels) + (y * pitch) + (4 * x);
+            *(Uint32 *)base = ((Uint32)col.Alpha << 24) | ((Uint32)col.Red << 16) | ((Uint32)col.Green << 8) | (Uint32)col.Blue;
         }
     }
 
@@ -413,6 +641,23 @@ void Host::drawFrame(uint8_t* picoFb, uint8_t* screenPaletteMap, uint8_t drawMod
             break;
     }
     
+#ifdef __PS3__
+    if (crt) {
+        if (crtDrawFrame(_paletteColors, screenPaletteMap)) {
+            SDL_UnlockTexture(texture);
+            SDL_RenderPresent(renderer);
+            return;
+        }
+        // no CRT texture: fill the plain one from the decoded frame
+        for (int y = 0; y < PicoScreenHeight; y ++){
+            for (int x = 0; x < PicoScreenWidth; x ++){
+                Color col = _paletteColors[screenPaletteMap[crtNib[y * 128 + x]] & 0x8f];
+                *(Uint32 *)(((Uint8 *)pixels) + (y * pitch) + (4 * x)) =
+                    ((Uint32)col.Alpha << 24) | ((Uint32)col.Red << 16) | ((Uint32)col.Green << 8) | (Uint32)col.Blue;
+            }
+        }
+    }
+#endif
 
     postFlipFunction();
 }

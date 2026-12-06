@@ -69,6 +69,9 @@ bool _initializeLuaState(lua_State* luaState) {
     lua_register(luaState, "__loadlabel", loadlabel);
     
     lua_register(luaState, "__getlualine", getlualine);
+    lua_register(luaState, "__cartinfo", cartinfo);
+    lua_register(luaState, "__menuswitchp", menuswitchp);
+    lua_register(luaState, "__biosstate", biosstate);
     
     //register global functions first, they will get local aliases when
     //the rest of the api is registered
@@ -383,21 +386,6 @@ bool Vm::loadCart(Cart* cart) {
     _cartChangeQueued = false;
     abortLua = false;
 
-
-    //customize bios per host's requirements
-    if (cart->FullCartPath == DefaultCartName || cart->FullCartPath == SettingsCartName) {
-        std::string customBiosLua = _host->customBiosLua();
-
-        if (customBiosLua.length() > 0) {
-            int doStrRes = luaL_dostring(_luaState, customBiosLua.c_str());
-
-            if (doStrRes != LUA_OK){
-                //bad lua passed
-                Logger_Write("Error: %s\n", lua_tostring(_luaState, -1));
-                lua_pop(_luaState, 1);
-            }
-        }
-    }
 
     //move this to cart glue code?
     if (_cartBreadcrumb.length() > 0) {
@@ -1297,8 +1285,28 @@ void Vm::vm_run() {
         _input->SetState(0, 0);
     }
 
+    std::string cartCode = _loadedCart->LuaString;
+
+    //customize bios per host's requirements (help text such as cartpath and button names).
+    //Cart code runs inside the cart sandbox, so the host's lua is appended to the built-in
+    //carts' code: it then runs in the sandbox after their top-level defaults, before _init().
+    if (_loadedCart->FullCartPath == DefaultCartName || _loadedCart->FullCartPath == SettingsCartName) {
+        std::string customBiosLua = _host->customBiosLua();
+
+        if (customBiosLua.length() > 0) {
+            //compile it on its own first so bad host lua can't break the menu
+            if (luaL_loadstring(_luaState, customBiosLua.c_str()) == LUA_OK) {
+                cartCode += "\n" + customBiosLua + "\n";
+            }
+            else {
+                Logger_Write("Error in host bios lua: %s\n", lua_tostring(_luaState, -1));
+            }
+            lua_pop(_luaState, 1);
+        }
+    }
+
     lua_getglobal(_luaState, "__z8_run_cart");
-    lua_pushstring(_luaState, _loadedCart->LuaString.c_str());
+    lua_pushstring(_luaState, cartCode.c_str());
     int status = lua_pcall(_luaState, 1, 0, 0);
     if (status != LUA_OK)
     {
@@ -1487,6 +1495,120 @@ std::string Vm::getLuaLine(string filename, int linenumber) {
     
     return line;
     
+}
+
+
+// ---- visual cart browser (DefaultCart.h "visual" theme) ----
+
+// Set by the host when its menu-switch button is pressed (PS3: L1); read by __menuswitchp()
+bool menuSwitchPressed = false;
+// Survives cart changes, so the browser can put the cursor back on the cart you just quit
+std::string biosStateString = "";
+
+struct LabelColor { int r, g, b, a; };
+static const LabelColor _labelPal[32] = {
+    COLOR_00, COLOR_01, COLOR_02, COLOR_03, COLOR_04, COLOR_05, COLOR_06, COLOR_07,
+    COLOR_08, COLOR_09, COLOR_10, COLOR_11, COLOR_12, COLOR_13, COLOR_14, COLOR_15,
+    COLOR_128, COLOR_129, COLOR_130, COLOR_131, COLOR_132, COLOR_133, COLOR_134, COLOR_135,
+    COLOR_136, COLOR_137, COLOR_138, COLOR_139, COLOR_140, COLOR_141, COLOR_142, COLOR_143,
+};
+
+static int nearestLabelColor(int r, int g, int b, int count) {
+    int best = 0, bestDist = 1 << 30;
+    for (int i = 0; i < count; i++) {
+        int dr = r - _labelPal[i].r, dg = g - _labelPal[i].g, db = b - _labelPal[i].b;
+        int d = dr * dr + dg * dg + db * db;
+        if (d < bestDist) { bestDist = d; best = i; }
+    }
+    return best;
+}
+
+// the label is stored with 16 colors: the secret palette maps to the closest standard color
+static uint8_t secretToStandard(int idx) {
+    if (idx < 16) return idx;
+    const LabelColor& c = _labelPal[idx];
+    return nearestLabelColor(c.r, c.g, c.b, 16);
+}
+
+static std::string luaCommentLine(std::istringstream& in) {
+    std::string line;
+    if (!std::getline(in, line)) return "";
+    size_t i = 0;
+    while (i < line.size() && (line[i] == ' ' || line[i] == '\t')) i++;
+    if (line.compare(i, 2, "--") != 0) return "";
+    i += 2;
+    while (i < line.size() && (line[i] == ' ' || line[i] == '-')) i++;
+    std::string out = line.substr(i);
+    while (!out.empty() && (out.back() == '\r' || out.back() == ' ')) out.pop_back();
+    return out;
+}
+
+// Reads the cart once and writes its label, halved to 64x64 (each pixel = the most common
+// color of a 2x2 block, so thin text survives), into quadrant 0-3 of 8 KB upper-memory sheet
+// 0-3 (sheet s at 0x8000 + s*0x2000, drawn with poke(0x5f54, 0x80 + s*0x20) + sspr).
+// line1/line2 = the cart's first two comment lines (title, author). Returns false when the
+// cart has no label (the quadrant is then cleared to color 0).
+bool Vm::loadCartInfo(string filename, int sheet, int quadrant, string& line1, string& line2) {
+    line1 = "";
+    line2 = "";
+    if (sheet < 0 || sheet > 3 || quadrant < 0 || quadrant > 3) return false;
+
+    Cart *cart = new Cart(filename, _host->getCartDirectory());
+
+    static uint8_t px[128 * 128];
+    bool hasLabel = false;
+    if (cart->LabelRGBA.size() == 128 * 128 * 4) {
+        // remember the last match: labels are mostly runs of one color
+        int lr = -1, lg = -1, lb = -1, lidx = 0;
+        for (int i = 0; i < 128 * 128; i++) {
+            const uint8_t* c = &cart->LabelRGBA[i * 4];
+            if (c[0] != lr || c[1] != lg || c[2] != lb) {
+                lr = c[0]; lg = c[1]; lb = c[2];
+                lidx = secretToStandard(nearestLabelColor(lr, lg, lb, 32));
+            }
+            px[i] = lidx;
+        }
+        hasLabel = true;
+    }
+    else if (cart->LabelString.length() > 0) {
+        int i = 0;
+        for (char ch : cart->LabelString) {
+            int v;
+            if (ch >= '0' && ch <= '9') v = ch - '0';
+            else if (ch >= 'a' && ch <= 'v') v = ch - 'a' + 10;
+            else continue;
+            if (i < 128 * 128) px[i++] = secretToStandard(v);
+        }
+        hasLabel = i > 0;
+        if (i < 128 * 128) memset(px + i, 0, 128 * 128 - i);
+    }
+
+    uint8_t* base = _memory->userData + sheet * 0x2000 + (quadrant / 2) * 64 * 64 + (quadrant % 2) * 32;
+    for (int y = 0; y < 64; y++) {
+        uint8_t* row = base + y * 64;
+        for (int x = 0; x < 64; x++) {
+            uint8_t c = 0;
+            if (hasLabel) {
+                uint8_t a = px[(2 * y) * 128 + 2 * x],     b = px[(2 * y) * 128 + 2 * x + 1];
+                uint8_t d = px[(2 * y + 1) * 128 + 2 * x], e = px[(2 * y + 1) * 128 + 2 * x + 1];
+                uint8_t q[4] = { a, b, d, e };
+                int bestCount = 0;
+                for (int k = 0; k < 4; k++) {  // most common of the four; top-left wins ties
+                    int n = (q[0] == q[k]) + (q[1] == q[k]) + (q[2] == q[k]) + (q[3] == q[k]);
+                    if (n > bestCount) { bestCount = n; c = q[k]; }
+                }
+            }
+            if (x & 1) row[x / 2] = (row[x / 2] & 0x0f) | (c << 4);
+            else       row[x / 2] = (row[x / 2] & 0xf0) | c;
+        }
+    }
+
+    std::istringstream luastream(cart->LuaString);
+    line1 = luaCommentLine(luastream);
+    if (line1.length() > 0) line2 = luaCommentLine(luastream);
+
+    delete cart;
+    return hasLabel;
 }
 
 
