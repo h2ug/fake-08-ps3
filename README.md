@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="platform/ps3/media/banner.png" alt="FAKE-08 on PS3: PICO-8 artwork of a little computer surrounded by game characters" width="480">
+</p>
+
 # FAKE-08 for PS3
 
 Play PICO-8 games on a PlayStation 3.
@@ -40,7 +44,7 @@ You need your own carts. Many free ones are on the [PICO-8 forum](https://www.le
 
 - **[FAKE-08](https://github.com/jtothebell/fake-08)** by jtothebell and contributors is what this is built on. Almost all of the code is theirs; it's MIT-licensed (see [LICENSE.MD](LICENSE.MD)).
 - **PICO-8** is made by [Lexaloffle Games](https://www.lexaloffle.com/pico-8.php). This project isn't affiliated with or endorsed by them. If you like PICO-8, buy it: it's worth it.
-- **The XMB icon and background use PICO-8 artwork that I didn't make and don't own.** They're only here so the app looks nice on the PS3. If you own them and want them removed, [open an issue](https://github.com/h2ug/fake-08-ps3/issues) and I'll take them down right away.
+- **The XMB icon, the XMB background and the banner above use PICO-8 artwork that I didn't make and don't own.** They're only here so the app looks nice. If you own them and want them removed, [open an issue](https://github.com/h2ug/fake-08-ps3/issues) and I'll take them down right away.
 - Made with help from Claude (Anthropic's AI).
 
 ## Building it yourself
