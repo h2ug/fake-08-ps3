@@ -1,0 +1,33 @@
+--- a/ppu/crt/crt1.c
++++ b/ppu/crt/crt1.c
+@@ -56,7 +56,7 @@
+ 
+ extern int main(int argc,const char *[]);
+ 
+-static void __syscalls_init(void) __attribute__((constructor(104)));
++static void __syscalls_init(void) __attribute__((constructor(64)));
+ static void __syscalls_init(void)
+ {
+ 	__syscalls.sbrk_r = __librt_sbrk_r;
+--- a/ppu/librt/sbrk.c
++++ b/ppu/librt/sbrk.c
+@@ -62,7 +62,7 @@
+ 	return 1;
+ }
+ 
+-static void sbrk_init() __attribute__((constructor(103)));
++static void sbrk_init() __attribute__((constructor(63)));
+ static void sbrk_init()
+ {
+ 	s32 ret;
+--- a/ppu/librt/globfile.c
++++ b/ppu/librt/globfile.c
+@@ -12,7 +12,7 @@
+ 
+ char *__cwd = NULL;
+ 
+-static void __glob_file_init(void)  __attribute__((constructor(105)));
++static void __glob_file_init(void)  __attribute__((constructor(67)));
+ static void __glob_file_init(void)
+ {
+     __cwd = strdup("/");

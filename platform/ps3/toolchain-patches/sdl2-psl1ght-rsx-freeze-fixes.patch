@@ -1,0 +1,38 @@
+--- a/src/video/psl1ght/SDL_PSL1GHTvideo.c
++++ b/src/video/psl1ght/SDL_PSL1GHTvideo.c
+@@ -111,7 +111,7 @@
+     assert(host_addr != NULL);
+ 
+     // Initilise Reality, which sets up the command buffer and shared IO memory
+-    rsxInit(&devdata->_CommandBuffer, 0x10000, 1024*1024, host_addr);
++    rsxInit(&devdata->_CommandBuffer, 0x80000, 1024*1024, host_addr);
+     assert(devdata->_CommandBuffer != NULL);
+ }
+ 
+--- a/src/render/psl1ght/SDL_PSL1GHTrender.c
++++ b/src/render/psl1ght/SDL_PSL1GHTrender.c
+@@ -110,6 +110,8 @@
+ } PSL1GHT_CopyData;
+ 
+ 
++extern s32 rsxContextCallback(gcmContextData *context, u32 count);
++
+ static void waitFlip()
+ {
+     while (gcmGetFlipStatus() != 0)
+@@ -790,6 +792,15 @@
+         gcmResetFlipStatus();
+     }
+ 
++    /* RPCS3's (and libgcm's) gcmSetFlip submits the flip with "put += 8", assuming put ==
++       current. Guarantee that: make room for the flip and wait-flip commands first (so the
++       wrap callback never runs inside gcmSetFlip, which would leave put pointing past the
++       old segment's jump), then submit everything queued so far. */
++    if (data->context->current + 16 >= data->context->end) {
++        rsxContextCallback(data->context, 16);
++    }
++    rsxFlushBuffer(data->context);
++
+     gcmSetFlip(data->context, data->current_screen);
+     rsxFlushBuffer(data->context);
+ 

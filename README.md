@@ -1,5 +1,7 @@
 # fake-08
 
+> **This fork adds a PlayStation 3 port** (PSL1GHT): install steps, controls, the visual cart browser and build notes are in [platform/ps3/README.md](platform/ps3/README.md). It also includes PICO-8 artwork I don't own for the XMB icon and background; see the notice there, and I'll take it down on request.
+
 A Pico 8 player for homebrew consoles. Not related to or supported by Lexaloffle Software. [Latest release](https://github.com/jtothebell/fake-08/releases) includes releases for Nintendo 3DS, Nintendo Switch, Sony PS Vita, Nintendo Wii U, the Miyoo CFW for bittboy and similar consoles, and the Miyoo Mini. If you are feeling extra brave, you can also download build aftifacts from the latest CI runs in the [Actions section](https://github.com/jtothebell/fake-08/actions)
 
 # Project Goals
