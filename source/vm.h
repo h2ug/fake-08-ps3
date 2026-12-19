@@ -40,6 +40,8 @@ class Vm {
 
     bool _cartChangeQueued;
     bool _pauseMenu;
+    // extcmd("pause") opens the pause menu at the start of the next frame
+    bool _pauseRequested;
     bool _clearInputOnResume;
     string _prevCartKey;
     string _nextCartKey;

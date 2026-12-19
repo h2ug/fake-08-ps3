@@ -266,6 +266,9 @@ function __f08_menu_update()
 end
 
 function __f08_menu_draw()
+    -- a menuitem callback may have moved them; the cart gets its own back on resume
+    camera()
+    clip()
     local menuwidth = 82
     local itemcount = 0
     for i=0, 8, 1 do
@@ -541,10 +544,15 @@ function __z8_run_cart(cart_code)
             while true do
                 if _update60 then
                     _update_buttons()
+                    -- the pause menu opens before this frame's _update: the cart
+                    -- stops where it was, like in pico-8, and doesn't draw a frame
+                    -- with the menu's camera, palette and clip
+                    if (__ispaused()) yield()
                     _update60()
                 else
                     yield() -- yield each other frame for 30fps
                     _update_buttons()
+                    if (__ispaused()) yield()
                     if (_update) _update()
                 end
                 if _draw then

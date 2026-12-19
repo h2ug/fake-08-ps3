@@ -425,6 +425,67 @@ TEST_CASE("Vm memory functions") {
 
         CHECK_EQ(vm->vm_dget(34), (fix32)1923);
     }
+    SUBCASE("pause: 0x5f30 gives the press to the cart, extcmd(\"pause\") still pauses"){
+        vm->LoadCart("pausetest.p8");
+        vm->vm_run();
+        vm->Step();
+        vm->Step();
+
+        // start with 0x5f30 set: no menu, the cart sees btnp(6)
+        stubHost->stubInput(64, 64);
+        vm->Step();
+        CHECK_FALSE(vm->IsPaused());
+        CHECK(vm->ExecuteLua("function p1() return cart_saw_start == 1 end", "p1"));
+
+        // the cart asks for the menu: it opens at the start of the next frame, before
+        // the cart's _update60, which doesn't run again while paused
+        stubHost->stubInput(0, 0);
+        vm->Step();
+        vm->ExecuteLua("function p2() use_extcmd = true return true end", "p2");
+        stubHost->stubInput(64, 64);
+        vm->Step();
+        CHECK_FALSE(vm->IsPaused());
+        CHECK(vm->ExecuteLua("function p3() frozen_at = updates return cart_saw_start == 2 end", "p3"));
+        stubHost->stubInput(0, 64);
+        vm->Step();
+        CHECK(vm->IsPaused());
+        vm->Step();
+        vm->Step();
+        CHECK(vm->IsPaused());
+        CHECK(vm->ExecuteLua("function p4() return updates == frozen_at end", "p4"));
+
+        // move the cursor down to "exit to menu" (then close with start, below)
+        stubHost->stubInput(0, 0);
+        vm->Step();
+        stubHost->stubInput(8, 8);
+        vm->Step();
+        stubHost->stubInput(0, 0);
+        vm->Step();
+        stubHost->stubInput(8, 8);
+        vm->Step();
+
+        // start closes the menu, even with 0x5f30 set
+        stubHost->stubInput(0, 0);
+        vm->Step();
+        stubHost->stubInput(64, 64);
+        vm->Step();
+        CHECK_FALSE(vm->IsPaused());
+
+        // the menu opens on "continue" again, not on the item left selected:
+        // X continues the cart instead of exiting to the cart menu
+        stubHost->stubInput(0, 0);
+        vm->Step();
+        vm->ExecuteLua("function p6() extcmd(\"pause\") return true end", "p6");
+        vm->Step(); // still ignoring the buttons that closed the menu
+        vm->Step();
+        CHECK(vm->IsPaused());
+        stubHost->stubInput(32, 32);
+        vm->Step();
+        CHECK_FALSE(vm->IsPaused());
+        CHECK(vm->CurrentCartFilename() == "carts/pausetest.p8");
+
+        stubHost->stubInput(0, 0);
+    }
     SUBCASE("pico driller style input"){
         vm->LoadCart("drillerinputtest.p8");
         //this loads the cart + glue code into a coroutine, but does not execute anything yet
