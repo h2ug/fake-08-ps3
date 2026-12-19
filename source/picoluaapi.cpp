@@ -765,7 +765,7 @@ int fillp(lua_State *L) {
 int btn(lua_State *L){
     int numArgs = lua_gettop(L);
     if (numArgs == 0) {
-        uint8_t btnstate = _inputForLuaApi->btn();
+        uint16_t btnstate = _inputForLuaApi->btn();
 
         lua_pushnumber(L, btnstate);
     }
@@ -786,7 +786,7 @@ int btn(lua_State *L){
 int btnp(lua_State *L){
     int numArgs = lua_gettop(L);
     if (numArgs == 0) {
-        uint8_t btnpstate = _inputForLuaApi->btnp();
+        uint16_t btnpstate = _inputForLuaApi->btnp();
 
         lua_pushnumber(L, btnpstate);
     }
@@ -1348,7 +1348,16 @@ int load(lua_State *L) {
 
         bool result = _vmForLuaApi->vm_load(filename, breadcrumb, param);
         if (result) {
-            //todo: abort current cart?
+            // As in PICO-8, a successful load() does not return: stop the old cart here.
+            // Its coroutine was replaced by the new cart's, so yielding abandons it.
+            // Without this, multicarts that load() the next part from _init() run on
+            // into code that needs data the next part was meant to set up first.
+            // (Only inside a coroutine: the pause menu's breadcrumb calls load() outside one.)
+            if (!lua_pushthread(L)) {
+                lua_pop(L, 1);
+                return lua_yield(L, 0);
+            }
+            lua_pop(L, 1);
         }
         lua_pushboolean(L, result);
 

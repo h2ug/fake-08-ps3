@@ -1196,7 +1196,7 @@ void Vm::update_buttons() {
         return;
     }
     
-    _input->SetState(inputState.KDown, inputState.KHeld);
+    _input->SetState(inputState.KDown, inputState.KHeld, inputState.otherPlayersHeld);
     if (_memory->drawState.devkitMode) {
         _input->SetMouse(inputState.mouseX, inputState.mouseY, inputState.mouseBtnState);
         _input->SetKeyboard(inputState.KBdown,inputState.KBkey);
@@ -1337,9 +1337,8 @@ bool Vm::vm_load(std::string filename, std::string breadcrumb, std::string param
     Logger_Write("vm_load: loading %s\n", filename.c_str());
     
     _cartBreadcrumb = breadcrumb;
-    if (param.length() > 0) {
-        _cartParam = param;
-    }
+    // stat(6) is what this load() passed: "" when it passed nothing, not the previous load's
+    _cartParam = param;
 
     if (_currentCartdataKey.length() > 0) {
         _host->saveCartData(_currentCartdataKey, getSerializedCartData());

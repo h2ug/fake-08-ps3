@@ -77,6 +77,10 @@ struct InputState_t {
 	uint8_t mouseBtnState;
 	bool KBdown;
 	std::string KBkey;
+
+	// Buttons held by players 2-8 (index 0 = player 2), for btn(i, p) with p > 0.
+	// Hosts without multiplayer leave this out of their initializer, so it is all zero.
+	uint8_t otherPlayersHeld[7];
 };
 
 enum PrintMode_t

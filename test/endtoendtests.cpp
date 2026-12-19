@@ -196,6 +196,58 @@ TEST_CASE("Loading and running carts") {
 
         vm->CloseCart();
     }
+    SUBCASE("load() from a cart stops it and runs the next cart (multicarts)"){
+        vm->LoadCart("multicart_a.p8", false);
+        vm->vm_run();
+        vm->Step(); // part 1: _init() pokes upper memory and calls load()
+        vm->Step(); // part 2: _init()
+
+        CHECK(vm->GetBiosError() == "");
+        CHECK(vm->CurrentCartFilename() == "carts/multicart_b.p8");
+        CHECK(vm->ExecuteLua(
+            "function multicartTest()\n"
+            " return b_ran == true and b_saw == 42 and b_param == \"from a\"\n"
+            "end\n",
+            "multicartTest"));
+        // the code after load() in part 1 must not have run
+        CHECK(vm->getPicoRam()->data[0x8001] == 0);
+
+        vm->CloseCart();
+    }
+    SUBCASE("load() without a parameter leaves stat(6) empty, not the previous load's"){
+        vm->vm_load("bbskeytest-2.p8", "", "first");
+        vm->Step();
+        CHECK(vm->ExecuteLua(
+            "function paramSetTest()\n"
+            " return stat(6) == \"first\"\n"
+            "end\n",
+            "paramSetTest"));
+
+        vm->vm_load("bbskeytest-10.p8", "", "");
+        vm->Step();
+        CHECK(vm->ExecuteLua(
+            "function paramClearedTest()\n"
+            " return stat(6) == \"\"\n"
+            "end\n",
+            "paramClearedTest"));
+
+        vm->CloseCart();
+    }
+    SUBCASE("load(\"#key\") finds the newest downloaded key-<version> cart"){
+        vm->LoadCart("#bbskeytest", false);
+        vm->vm_run();
+        vm->Step();
+
+        CHECK(vm->GetBiosError() == "");
+        CHECK(vm->CurrentCartFilename() == "carts/bbskeytest-10.p8");
+        CHECK(vm->ExecuteLua(
+            "function bbsVersionTest()\n"
+            " return bbsversion == 10\n"
+            "end\n",
+            "bbsVersionTest"));
+
+        vm->CloseCart();
+    }
     SUBCASE("pset 0,0 test cart renders correctly"){
         vm->LoadCart("pset00-test.p8", false);
         vm->vm_run();
@@ -297,6 +349,20 @@ TEST_CASE("Loading and running carts") {
         vm->vm_run();
         vm->Step();
 
+        SUBCASE("hex without 0x (flag 0x1) reads only the given digits"){
+            vm->Step();
+
+            // a long string first, so leftovers past the digits would show up
+            bool parsedCorrectly = vm->ExecuteLua(
+                "function hexflagtest()\n"
+                " local long = tonum(\"123456789abc\", 0x1)\n"
+                " return tonum(\"ab\", 0x1) == 171 and tonum(\"1\", 0x1) == 1\n"
+                "  and tonum(\"0f\", 0x1) == 15\n"
+                "end\n",
+                "hexflagtest");
+
+            CHECK(parsedCorrectly);
+        }
         SUBCASE("can parse positive int"){
             vm->Step();
 

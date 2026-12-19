@@ -39,7 +39,7 @@ function _init()
 	end
 	refreshcolors()
 	
-	settinglist = {'kbmode','resizekey','stretch','menustyle','bgcolor'}
+	settinglist = {'kbmode','resizekey','stretch','menustyle','bgcolor','cursorspeed'}
 	settings = {}
 	for i,v in ipairs(settinglist) do
 		settings[v] = __getsetting(v) + 1
@@ -82,6 +82,15 @@ function _init()
 		}}
 	}
 	
+	
+	-- right-stick cursor for mouse carts (ps3 only: elsewhere the host returns -1)
+	if settings['cursorspeed'] > 0 then
+		add(list[1].ops, {
+			name = 'cursor speed',
+			vn = 'cursorspeed',
+			ch ={'very slow','slow','normal','fast','very fast'}
+		})
+	end
 	
 	if showpackinoptions then
 		add(list,

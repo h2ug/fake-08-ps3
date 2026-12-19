@@ -6,6 +6,8 @@
 #include <array>
 #include <algorithm>
 #include <regex>
+#include <dirent.h>
+#include <cstdlib>
 
 #include "lodepng.h"
 
@@ -443,11 +445,48 @@ Cart::Cart (const unsigned char* cartData, size_t size){
 }
 
 //tac08 based cart parsing and stripping of emoji
+// A cart downloaded from the BBS is saved as <key>-<version>.p8.png, but carts load each
+// other by key alone (load("#key")). Finds the highest version of key in dir, or "".
+static std::string findBbsCartVersion(const std::string& dir, const std::string& key) {
+    std::string best;
+    long bestVersion = -1;
+    DIR* d = opendir(dir.length() > 0 ? dir.c_str() : ".");
+    if (d == NULL) {
+        return best;
+    }
+    struct dirent* ent;
+    while ((ent = readdir(d)) != NULL) {
+        std::string name = ent->d_name;
+        std::string rest;
+        if (name.compare(0, key.length() + 1, key + "-") != 0) {
+            continue;
+        }
+        rest = name.substr(key.length() + 1);
+        size_t digits = 0;
+        while (digits < rest.length() && rest[digits] >= '0' && rest[digits] <= '9') {
+            digits++;
+        }
+        std::string ext = rest.substr(digits);
+        if (digits == 0 || digits > 6 || (ext != ".p8.png" && ext != ".p8")) {
+            continue;
+        }
+        long version = atol(rest.substr(0, digits).c_str());
+        if (version > bestVersion) {
+            bestVersion = version;
+            best = name;
+        }
+    }
+    closedir(d);
+    return best;
+}
+
 Cart::Cart(std::string filename, std::string cartDirectory){
     //the leading # indicates it is the BBS key. In the future, it would be nice to fetch them,
     //but for now expect the user to supply the carts
+    std::string bbsKey;
     if (filename.length() > 0 && filename[0] == '#') {
         filename = filename.substr(1);
+        bbsKey = filename;
     }
 
     std::string fileExtension = getFileExtension(filename);
@@ -488,6 +527,17 @@ Cart::Cart(std::string filename, std::string cartDirectory){
             FullCartPath = filename;
         }
         firstFourChars = get_first_four_chars(FullCartPath);
+    }
+
+    // "#key" not found as key.p8 / key.p8.png: use a downloaded key-<version> cart if there is one
+    if (firstFourChars.length() == 0 && bbsKey.length() > 0 && getFileExtension(bbsKey) == "") {
+        std::string versioned = findBbsCartVersion(cartDirectory, bbsKey);
+        if (versioned.length() > 0) {
+            Logger_Write("using %s for #%s\n", versioned.c_str(), bbsKey.c_str());
+            filename = versioned;
+            FullCartPath = cartDirectory.length() > 0 ? cartDirectory + "/" + filename : filename;
+            firstFourChars = get_first_four_chars(FullCartPath);
+        }
     }
 
     // For non-built-in carts, check if file exists first

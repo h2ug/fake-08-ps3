@@ -549,7 +549,9 @@ function __z8_run_cart(cart_code)
                 end
                 if _draw then
                     _draw()
-                    flip()
+                    -- not flip(): it reads the buttons too, and a press first seen there
+                    -- (after _update ran) would never show up in btnp() for the cart
+                    yield()
                 else
                     yield()
                 end

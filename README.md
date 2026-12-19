@@ -34,10 +34,13 @@ You need your own carts. Many free ones are on the [PICO-8 forum](https://www.le
 | L1 (in the cart menu) | Switch between the picture menu and the text menu |
 | Right stick, R2, L2 | Mouse, left click, right click (for carts that use a mouse) |
 
+Two or more players: each controller you connect is the next player (the first one is player 1). START, SELECT, R3, L1 and the mouse work from any controller.
+
 ## Good to know
 
 - Not every PICO-8 game works perfectly: FAKE-08 is a re-creation of PICO-8, not the real thing.
 - Settings, saves and the log are in `/dev_hdd0/pico8/`.
+- The mouse cursor speed can be changed in the pause menu: "exit to settings" > input > cursor speed.
 - Tested on a real PS3 (HEN 4.91) and in RPCS3.
 
 ## Credits and notices

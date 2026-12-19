@@ -425,6 +425,8 @@ void Host::oneTimeSetup(Audio* audio){
     loadSettingsIni();
 #ifdef __PS3__
     crtEnabled = settingsIni.GetLongValue("settings", "crt", 0) != 0;
+    cursorSpeed = (int)settingsIni.GetLongValue("settings", "cursorspeed", CURSOR_SPEED_NORMAL);
+    if (cursorSpeed < 0 || cursorSpeed >= CURSOR_SPEED_LEVELS) cursorSpeed = CURSOR_SPEED_NORMAL;
 #endif
 
     _changeStretch(stretch);
@@ -438,6 +440,7 @@ void Host::oneTimeSetup(Audio* audio){
 void Host::oneTimeCleanup(){
 #ifdef __PS3__
     settingsIni.SetLongValue("settings", "crt", crtEnabled ? 1 : 0);
+    settingsIni.SetLongValue("settings", "cursorspeed", cursorSpeed);
 #endif
     saveSettingsIni();
 

@@ -266,6 +266,13 @@ int Host::getSetting(std::string sname) {
 	}else if(sname == "bgcolor"){
 		Logger_Write("Returning bg color setting\n");
 		return bgcolor;
+	}else if(sname == "cursorspeed"){
+		// -1 tells the settings cart to hide the option on platforms without it
+		#ifdef __PS3__
+		return cursorSpeed;
+		#else
+		return -1;
+		#endif
 	}else if(sname == "p8_bgcolor"){
 		
 		Logger_Write("Returning pico 8 bg color setting\n");
@@ -327,6 +334,12 @@ void Host::setSetting(std::string sname, int sval) {
 		Logger_Write("setting bgcolor\n");
 		bgcolor = (BgColorOption) sval;
 		
+	}else if(sname == "cursorspeed"){
+		#ifdef __PS3__
+		if (sval >= 0 && sval < CURSOR_SPEED_LEVELS) {
+			cursorSpeed = sval;
+		}
+		#endif
 	}else if(sname == "packinloaded"){
 		Logger_Write("setting packinloaded\n");
 		

@@ -63,8 +63,14 @@ static bool _crtBtnWasHeld = false;
 // over the 128x128 PICO-8 screen, R2 = left button, L2 = right button. The VM only hands
 // these to a cart that has turned devkit mode on, so other carts are unaffected.
 #define CURSOR_DEADZONE  24   // right stick: smaller than the d-pad one, for fine aiming
-#define CURSOR_MAX_SPEED 2.5f // pico pixels per frame at full tilt
+#define CURSOR_MAX_SPEED 5.0f // pico pixels per input read at full tilt, at "normal" speed
+                              // (one read per _update: ~150 px/s in 30 fps carts, 300 in 60 fps)
 static float _cursorX = 64.0f, _cursorY = 64.0f;
+
+// Cursor speed chosen in the settings cart (input > cursor speed), saved as "cursorspeed"
+// in settings.ini: 0 very slow, 1 slow, 2 normal, 3 fast, 4 very fast.
+int cursorSpeed = CURSOR_SPEED_NORMAL;
+static const float _cursorSpeedFactor[CURSOR_SPEED_LEVELS] = { 0.5f, 0.75f, 1.0f, 1.5f, 2.0f };
 
 static float stickToSpeed(int v) {
     float d = (float)v - 128.0f;
@@ -72,7 +78,8 @@ static float stickToSpeed(int v) {
     if (mag <= CURSOR_DEADZONE) return 0.0f;
     float t = (mag - CURSOR_DEADZONE) / (127.0f - CURSOR_DEADZONE);
     if (t > 1.0f) t = 1.0f;
-    float speed = CURSOR_MAX_SPEED * t * t;  // squared: slow near the centre for precision
+    int level = (cursorSpeed >= 0 && cursorSpeed < CURSOR_SPEED_LEVELS) ? cursorSpeed : CURSOR_SPEED_NORMAL;
+    float speed = CURSOR_MAX_SPEED * _cursorSpeedFactor[level] * t * t;  // squared: slow near the centre for precision
     return d < 0 ? -speed : speed;
 }
 
@@ -154,7 +161,11 @@ InputState_t Host::scanInput(){
         }
     }
 
+    // Connected controllers are players 1, 2, ... in port order, so one pad is always player 1.
+    // START (pause), SELECT, R3, L1 and the mouse work from any of them.
     uint8_t held = 0;
+    uint8_t otherHeld[7] = {0};
+    int player = 0;
     bool selectHeld = false;
     bool startHeld = false;
     bool crtBtnHeld = false;
@@ -179,7 +190,14 @@ InputState_t Host::scanInput(){
                     _pad[i].ANA_R_H = _pad[i].ANA_R_V = 128;
                 }
             }
-            held |= padToP8(_pad[i]);
+            uint8_t buttons = padToP8(_pad[i]);
+            if (player == 0) {
+                held |= buttons;
+            } else {
+                held |= buttons & P8_KEY_PAUSE;  // the pause menu belongs to player 1
+                if (player <= 7) otherHeld[player - 1] = buttons & ~P8_KEY_PAUSE;
+            }
+            player++;
             selectHeld |= _pad[i].BTN_SELECT != 0;
             startHeld  |= _pad[i].BTN_START != 0;
             crtBtnHeld |= _pad[i].BTN_R3 != 0;
@@ -228,7 +246,7 @@ InputState_t Host::scanInput(){
     currKDown = held & ~currKHeld;
     currKHeld = held;
 
-    return InputState_t {
+    InputState_t state {
         currKDown,
         currKHeld,
         (int16_t)_cursorX,
@@ -237,6 +255,10 @@ InputState_t Host::scanInput(){
         false,
         ""
     };
+    for (int p = 0; p < 7; p++) {
+        state.otherPlayersHeld[p] = otherHeld[p];
+    }
+    return state;
 }
 
 vector<string> Host::listcarts(){

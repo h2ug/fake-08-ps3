@@ -12,6 +12,13 @@
 #endif
 
 
+#ifdef __PS3__
+// Right-stick cursor speed for devkit (mouse) carts, set in the settings cart (PS3Host.cpp)
+#define CURSOR_SPEED_LEVELS 5
+#define CURSOR_SPEED_NORMAL 2
+extern int cursorSpeed;
+#endif
+
 enum StretchOption {
   PixelPerfect,
   PixelPerfectStretch,
