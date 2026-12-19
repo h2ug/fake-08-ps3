@@ -82,6 +82,15 @@ extern CSimpleIniA settingsIni;   // hostCommonFunctions.cpp
 bool crtEnabled = false;
 bool crtTogglePressed = false;
 
+// Picture size in percent of what the stretch mode gives (settings > video > screen size),
+// for CRT TVs whose overscan hides the edges. Saved as "screenw" / "screenh" in settings.ini.
+int screenSizeW = SCREEN_SIZE_MAX;
+int screenSizeH = SCREEN_SIZE_MAX;
+
+static int clampScreenSize(long v) {
+    return v < SCREEN_SIZE_MIN ? SCREEN_SIZE_MIN : (v > SCREEN_SIZE_MAX ? SCREEN_SIZE_MAX : (int)v);
+}
+
 #define CRT_SCAN_LEVELS  4   // brightness steps across one pico pixel row
 #define CRT_VBANDS       8   // vertical vignette steps
 #define CRT_PHASES       3   // aperture mask: R, G, B stripes
@@ -320,6 +329,11 @@ void _changeStretch(StretchOption newStretch){
     }
     
 
+#ifdef __PS3__
+    _screenWidth = _screenWidth * screenSizeW / 100;
+    _screenHeight = _screenHeight * screenSizeH / 100;
+#endif
+
     DestR.x = _windowWidth / 2 - _screenWidth / 2;
     DestR.y = _windowHeight / 2 - _screenHeight / 2;
     DestR.w = _screenWidth;
@@ -425,6 +439,8 @@ void Host::oneTimeSetup(Audio* audio){
     loadSettingsIni();
 #ifdef __PS3__
     crtEnabled = settingsIni.GetLongValue("settings", "crt", 0) != 0;
+    screenSizeW = clampScreenSize(settingsIni.GetLongValue("settings", "screenw", SCREEN_SIZE_MAX));
+    screenSizeH = clampScreenSize(settingsIni.GetLongValue("settings", "screenh", SCREEN_SIZE_MAX));
     cursorSpeed = (int)settingsIni.GetLongValue("settings", "cursorspeed", CURSOR_SPEED_NORMAL);
     if (cursorSpeed < 0 || cursorSpeed >= CURSOR_SPEED_LEVELS) cursorSpeed = CURSOR_SPEED_NORMAL;
 #endif
@@ -441,6 +457,8 @@ void Host::oneTimeCleanup(){
 #ifdef __PS3__
     settingsIni.SetLongValue("settings", "crt", crtEnabled ? 1 : 0);
     settingsIni.SetLongValue("settings", "cursorspeed", cursorSpeed);
+    settingsIni.SetLongValue("settings", "screenw", screenSizeW);
+    settingsIni.SetLongValue("settings", "screenh", screenSizeH);
 #endif
     saveSettingsIni();
 

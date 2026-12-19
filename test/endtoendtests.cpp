@@ -248,6 +248,19 @@ TEST_CASE("Loading and running carts") {
 
         vm->CloseCart();
     }
+    SUBCASE("settings cart runs"){
+        vm->LoadCart("__FAKE08-SETTINGS.p8", false);
+        vm->vm_run();
+        for (int i = 0; i < 5; i++) {
+            vm->Step();
+        }
+
+        CHECK(vm->GetBiosError() == "");
+        // a Lua error would have sent it back to the cart menu
+        CHECK(vm->CurrentCartFilename() == "__FAKE08-SETTINGS.p8");
+
+        vm->CloseCart();
+    }
     SUBCASE("pset 0,0 test cart renders correctly"){
         vm->LoadCart("pset00-test.p8", false);
         vm->vm_run();

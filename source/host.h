@@ -17,6 +17,13 @@
 #define CURSOR_SPEED_LEVELS 5
 #define CURSOR_SPEED_NORMAL 2
 extern int cursorSpeed;
+
+// CRT filter (R3 or settings > video) and picture size for overscan, in sdl2basehost.cpp
+#define SCREEN_SIZE_MIN 70
+#define SCREEN_SIZE_MAX 100
+extern bool crtEnabled;
+extern int screenSizeW;
+extern int screenSizeH;
 #endif
 
 enum StretchOption {

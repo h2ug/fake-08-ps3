@@ -266,9 +266,12 @@ int Host::getSetting(std::string sname) {
 	}else if(sname == "bgcolor"){
 		Logger_Write("Returning bg color setting\n");
 		return bgcolor;
-	}else if(sname == "cursorspeed"){
+	}else if(sname == "cursorspeed" || sname == "crt" || sname == "screenw" || sname == "screenh"){
 		// -1 tells the settings cart to hide the option on platforms without it
 		#ifdef __PS3__
+		if (sname == "crt") return crtEnabled ? 1 : 0;
+		if (sname == "screenw") return screenSizeW;
+		if (sname == "screenh") return screenSizeH;
 		return cursorSpeed;
 		#else
 		return -1;
@@ -338,6 +341,17 @@ void Host::setSetting(std::string sname, int sval) {
 		#ifdef __PS3__
 		if (sval >= 0 && sval < CURSOR_SPEED_LEVELS) {
 			cursorSpeed = sval;
+		}
+		#endif
+	}else if(sname == "crt"){
+		#ifdef __PS3__
+		crtEnabled = sval != 0;
+		#endif
+	}else if(sname == "screenw" || sname == "screenh"){
+		#ifdef __PS3__
+		if (sval >= SCREEN_SIZE_MIN && sval <= SCREEN_SIZE_MAX) {
+			if (sname == "screenw") screenSizeW = sval; else screenSizeH = sval;
+			forceStretch(stretch);  // resize the picture right away
 		}
 		#endif
 	}else if(sname == "packinloaded"){
