@@ -85,6 +85,10 @@ static Uint64 statFreq = 0;
 static Uint64 statFrameStart = 0;   // when the wait for this frame ended
 static Uint64 statSecondStart = 0;
 static Uint64 statBusy = 0;         // busy time this second
+static Uint64 statSleep = 0;        // time in SDL_Delay this second
+static Uint64 statPresent = 0;      // time in SDL_RenderPresent (waits for vsync)
+static Uint64 statLastBegin = 0;
+static Uint64 statMaxFrame = 0;     // longest frame this second
 static int statFrames = 0;
 static bool statBusyDone = false;   // this frame's busy time is counted
 static char statText[16] = "";
@@ -96,20 +100,36 @@ static void statFrameBegin() {
         statSecondStart = now;
     }
     statFrames++;
+    if (statLastBegin != 0 && now - statLastBegin > statMaxFrame) {
+        statMaxFrame = now - statLastBegin;
+    }
+    statLastBegin = now;
     Uint64 elapsed = now - statSecondStart;
     if (elapsed >= statFreq) {
         int fps = (int)((statFrames * statFreq + elapsed / 2) / elapsed);
         int busy = (int)(statBusy * 100 / elapsed);
         snprintf(statText, sizeof statText, "%d %d%%", fps, busy);
         if (fps < 58 || busy > 90) {
-            Logger_Write("slow second: %d fps, %d%% busy\n", fps, busy);
+            // where the rest of the time went: sleeping to pace frames, presenting
+            Logger_Write("slow second: %d fps, %d%% busy, %d%% sleep, %d%% present, longest frame %d ms\n",
+                fps, busy, (int)(statSleep * 100 / elapsed), (int)(statPresent * 100 / elapsed),
+                (int)(statMaxFrame * 1000 / statFreq));
         }
         statFrames = 0;
         statBusy = 0;
+        statSleep = 0;
+        statPresent = 0;
+        statMaxFrame = 0;
         statSecondStart = now;
     }
     statFrameStart = now;
     statBusyDone = false;
+}
+
+static void statPresentFrame() {
+    Uint64 t = SDL_GetPerformanceCounter();
+    SDL_RenderPresent(renderer);
+    statPresent += SDL_GetPerformanceCounter() - t;
 }
 
 // call when the picture is ready, before presenting it
@@ -352,7 +372,11 @@ void postFlipFunction(){
     SDL_RenderCopyEx(renderer, texture, &SrcR, &DestR, textureAngle, NULL, flip);
 #endif
 
+#ifdef __PS3__
+    statPresentFrame();
+#else
     SDL_RenderPresent(renderer);
+#endif
 }
 
 void audioCleanup(){
@@ -636,7 +660,13 @@ void Host::waitForTargetFps(){
 	if (frame_time < targetFrameTimeMs) {
 		uint32_t msToSleep = targetFrameTimeMs - frame_time;
         
+#ifdef __PS3__
+        Uint64 sleepStart = SDL_GetPerformanceCounter();
         SDL_Delay(msToSleep);
+        statSleep += SDL_GetPerformanceCounter() - sleepStart;
+#else
+        SDL_Delay(msToSleep);
+#endif
 
 		last_time += msToSleep;
 	}
@@ -769,7 +799,7 @@ void Host::drawFrame(uint8_t* picoFb, uint8_t* screenPaletteMap, uint8_t drawMod
     if (crt) {
         if (crtDrawFrame(_paletteColors, screenPaletteMap)) {
             SDL_UnlockTexture(texture);
-            SDL_RenderPresent(renderer);
+            statPresentFrame();
             return;
         }
         // no CRT texture: fill the plain one from the decoded frame
