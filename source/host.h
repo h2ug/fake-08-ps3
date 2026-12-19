@@ -22,6 +22,8 @@ extern int cursorSpeed;
 #define SCREEN_SIZE_MIN 70
 #define SCREEN_SIZE_MAX 100
 extern bool crtEnabled;
+// FPS counter overlay, in sdl2basehost.cpp
+extern bool showFps;
 extern int screenSizeW;
 extern int screenSizeH;
 #endif

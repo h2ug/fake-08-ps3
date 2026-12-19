@@ -73,6 +73,88 @@ bool audioInitialized = false;
 extern CSimpleIniA settingsIni;   // hostCommonFunctions.cpp
 
 // ---------------------------------------------------------------------------------------------
+#ifdef __PS3__
+// FPS counter (settings > video > show fps, saved as "showfps"): frames per second, and
+// how busy each frame was: the time from the end of the wait for the frame until the
+// picture is ready (running the cart, then building the picture, CRT filter included),
+// as a share of the time that passed. Presenting isn't counted: it waits for vsync.
+// Seconds below 58 fps or above 90% busy are written to the log, shown or not.
+// ---------------------------------------------------------------------------------------------
+bool showFps = false;
+static Uint64 statFreq = 0;
+static Uint64 statFrameStart = 0;   // when the wait for this frame ended
+static Uint64 statSecondStart = 0;
+static Uint64 statBusy = 0;         // busy time this second
+static int statFrames = 0;
+static bool statBusyDone = false;   // this frame's busy time is counted
+static char statText[16] = "";
+
+static void statFrameBegin() {
+    Uint64 now = SDL_GetPerformanceCounter();
+    if (statFreq == 0) {
+        statFreq = SDL_GetPerformanceFrequency();
+        statSecondStart = now;
+    }
+    statFrames++;
+    Uint64 elapsed = now - statSecondStart;
+    if (elapsed >= statFreq) {
+        int fps = (int)((statFrames * statFreq + elapsed / 2) / elapsed);
+        int busy = (int)(statBusy * 100 / elapsed);
+        snprintf(statText, sizeof statText, "%d %d%%", fps, busy);
+        if (fps < 58 || busy > 90) {
+            Logger_Write("slow second: %d fps, %d%% busy\n", fps, busy);
+        }
+        statFrames = 0;
+        statBusy = 0;
+        statSecondStart = now;
+    }
+    statFrameStart = now;
+    statBusyDone = false;
+}
+
+// call when the picture is ready, before presenting it
+static void statFrameReady() {
+    if (!statBusyDone && statFreq != 0) {
+        statBusy += SDL_GetPerformanceCounter() - statFrameStart;
+        statBusyDone = true;
+    }
+}
+
+// 3x5 digits, space and %, a row of 3 bits per line from the top
+static uint16_t statGlyph(char c) {
+    static const uint16_t digits[10] = {
+        075557, 026227, 071747, 071717, 055711, 074717, 074757, 071111, 075757, 075717 };
+    if (c >= '0' && c <= '9') return digits[c - '0'];
+    if (c == '%') return 051245;
+    return 0;
+}
+
+// draws statText, white on black, with its top right corner at (right, top), in pixels of
+// size scale, into a 32-bit buffer of width w and height h
+static void statDrawText(Uint32* px, int pitchPx, int w, int h, int right, int top, int scale) {
+    int len = (int)strlen(statText);
+    if (len == 0) return;
+    int boxW = (len * 4 + 1) * scale, boxH = 7 * scale;
+    int left = right - boxW;
+    for (int y = 0; y < boxH; y++) {
+        int py = top + y;
+        if (py < 0 || py >= h) continue;
+        int gy = y / scale - 1;               // glyph row, -1 and 5 are the box border
+        for (int x = 0; x < boxW; x++) {
+            int pxx = left + x;
+            if (pxx < 0 || pxx >= w) continue;
+            int cx = x / scale - 1;           // column inside the text, 4 per char
+            bool on = false;
+            if (gy >= 0 && gy < 5 && cx >= 0 && cx % 4 < 3) {
+                uint16_t g = statGlyph(statText[cx / 4]);
+                on = (g >> ((4 - gy) * 3 + (2 - cx % 4))) & 1;
+            }
+            px[py * pitchPx + pxx] = on ? 0xFFFFFFFFu : 0xFF000000u;
+        }
+    }
+}
+#endif
+
 // CRT filter (PS3). The PSL1GHT renderer can't blend (its RenderCopy is a plain RSX scaled
 // copy), so the effect is drawn on the CPU straight into a screen-sized texture: scanlines,
 // a soft RGB aperture mask, a vignette and rounded corners. Every shade factor is baked into a
@@ -234,6 +316,12 @@ static bool crtDrawFrame(const Color* palette, uint8_t* screenPaletteMap) {
         for (; x < cut; x++) out[x] = 0xFF000000u;
         for (; x < w - cut; x++) out[x] = lut[crtColOff[x] + src[crtPxMap[x]]];
         for (; x < w; x++) out[x] = 0xFF000000u;
+    }
+    statFrameReady();
+    if (showFps) {
+        int scale = h / 128 > 0 ? h / 128 : 1;
+        int top = 4 * scale;
+        statDrawText((Uint32*)px, texPitch / 4, w, h, w - crtCut[top] - 4 * scale, top, scale);
     }
     SDL_UnlockTexture(crtTexture);
 
@@ -449,6 +537,7 @@ void Host::oneTimeSetup(Audio* audio){
     loadSettingsIni();
 #ifdef __PS3__
     crtEnabled = settingsIni.GetLongValue("settings", "crt", 0) != 0;
+    showFps = settingsIni.GetLongValue("settings", "showfps", 0) != 0;
     screenSizeW = clampScreenSize(settingsIni.GetLongValue("settings", "screenw", SCREEN_SIZE_MAX));
     screenSizeH = clampScreenSize(settingsIni.GetLongValue("settings", "screenh", SCREEN_SIZE_MAX));
     cursorSpeed = (int)settingsIni.GetLongValue("settings", "cursorspeed", CURSOR_SPEED_NORMAL);
@@ -466,6 +555,7 @@ void Host::oneTimeSetup(Audio* audio){
 void Host::oneTimeCleanup(){
 #ifdef __PS3__
     settingsIni.SetLongValue("settings", "crt", crtEnabled ? 1 : 0);
+    settingsIni.SetLongValue("settings", "showfps", showFps ? 1 : 0);
     settingsIni.SetLongValue("settings", "cursorspeed", cursorSpeed);
     settingsIni.SetLongValue("settings", "screenw", screenSizeW);
     settingsIni.SetLongValue("settings", "screenh", screenSizeH);
@@ -550,6 +640,9 @@ void Host::waitForTargetFps(){
 
 		last_time += msToSleep;
 	}
+#ifdef __PS3__
+    statFrameBegin();
+#endif
 }
 
 
@@ -687,6 +780,10 @@ void Host::drawFrame(uint8_t* picoFb, uint8_t* screenPaletteMap, uint8_t drawMod
                     ((Uint32)col.Alpha << 24) | ((Uint32)col.Red << 16) | ((Uint32)col.Green << 8) | (Uint32)col.Blue;
             }
         }
+    }
+    statFrameReady();
+    if (showFps) {
+        statDrawText((Uint32*)pixels, pitch / 4, SrcR.w, SrcR.h, SrcR.w - 1, 1, 1);
     }
 #endif
 

@@ -266,10 +266,11 @@ int Host::getSetting(std::string sname) {
 	}else if(sname == "bgcolor"){
 		Logger_Write("Returning bg color setting\n");
 		return bgcolor;
-	}else if(sname == "cursorspeed" || sname == "crt" || sname == "screenw" || sname == "screenh"){
+	}else if(sname == "cursorspeed" || sname == "crt" || sname == "screenw" || sname == "screenh" || sname == "showfps"){
 		// -1 tells the settings cart to hide the option on platforms without it
 		#ifdef __PS3__
 		if (sname == "crt") return crtEnabled ? 1 : 0;
+		if (sname == "showfps") return showFps ? 1 : 0;
 		if (sname == "screenw") return screenSizeW;
 		if (sname == "screenh") return screenSizeH;
 		return cursorSpeed;
@@ -346,6 +347,10 @@ void Host::setSetting(std::string sname, int sval) {
 	}else if(sname == "crt"){
 		#ifdef __PS3__
 		crtEnabled = sval != 0;
+		#endif
+	}else if(sname == "showfps"){
+		#ifdef __PS3__
+		showFps = sval != 0;
 		#endif
 	}else if(sname == "screenw" || sname == "screenh"){
 		#ifdef __PS3__

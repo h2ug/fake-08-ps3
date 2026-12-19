@@ -39,7 +39,7 @@ function _init()
 	end
 	refreshcolors()
 	
-	settinglist = {'kbmode','resizekey','stretch','menustyle','bgcolor','cursorspeed','crt'}
+	settinglist = {'kbmode','resizekey','stretch','menustyle','bgcolor','cursorspeed','crt','showfps'}
 	settings = {}
 	for i,v in ipairs(settinglist) do
 		settings[v] = __getsetting(v) + 1
@@ -98,6 +98,14 @@ function _init()
 		add(list[3].ops, {
 			name = 'crt filter (r3)',
 			vn = 'crt',
+			ch ={'off','on'}
+		})
+	end
+	-- frames per second and how busy each frame is, in the top right corner
+	if settings['showfps'] > 0 then
+		add(list[3].ops, {
+			name = 'show fps',
+			vn = 'showfps',
 			ch ={'off','on'}
 		})
 	end
