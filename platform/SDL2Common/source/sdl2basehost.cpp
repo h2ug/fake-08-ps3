@@ -17,6 +17,9 @@ using namespace std;
 
 // sdl
 #include <SDL2/SDL.h>
+#ifdef __PS3__
+#include <unistd.h>
+#endif
 
 #define SAMPLERATE 22050
 #define SAMPLESPERBUF (SAMPLERATE / 30)
@@ -89,6 +92,28 @@ static Uint64 statSleep = 0;        // time in SDL_Delay this second
 static Uint64 statPresent = 0;      // time in SDL_RenderPresent (waits for vsync)
 static Uint64 statLastBegin = 0;
 static Uint64 statMaxFrame = 0;     // longest frame this second
+static Uint64 statDrawStart = 0;    // when drawFrame started: before it is the cart's part
+static Uint64 statDraw = 0;         // building the picture this second (part of busy)
+
+// Screen clears still to do: the PSL1GHT renderer clears the whole screen with the CPU,
+// straight into video memory, so only after the picture moves or changes size (once for
+// each of its two screen buffers, and one more), not every frame.
+static int screenClearsLeft = 3;
+
+// how long usleep(200) really takes here (SDL's wait for the screen refresh uses it), logged once
+static void statMeasureSleep() {
+    Uint64 freq = SDL_GetPerformanceFrequency(), lo = ~0ull, hi = 0, sum = 0;
+    for (int i = 0; i < 30; i++) {
+        Uint64 t = SDL_GetPerformanceCounter();
+        usleep(200);
+        Uint64 d = SDL_GetPerformanceCounter() - t;
+        sum += d;
+        if (d < lo) lo = d;
+        if (d > hi) hi = d;
+    }
+    Logger_Write("usleep(200) takes %d-%d us, %d on average\n", (int)(lo * 1000000 / freq),
+        (int)(hi * 1000000 / freq), (int)(sum / 30 * 1000000 / freq));
+}
 static int statFrames = 0;
 static bool statBusyDone = false;   // this frame's busy time is counted
 static char statText[16] = "";
@@ -96,7 +121,9 @@ static char statText[16] = "";
 static void statFrameBegin() {
     Uint64 now = SDL_GetPerformanceCounter();
     if (statFreq == 0) {
+        statMeasureSleep();
         statFreq = SDL_GetPerformanceFrequency();
+        now = SDL_GetPerformanceCounter();
         statSecondStart = now;
     }
     statFrames++;
@@ -111,14 +138,15 @@ static void statFrameBegin() {
         snprintf(statText, sizeof statText, "%d %d%%", fps, busy);
         if (fps < 58 || busy > 90) {
             // where the rest of the time went: sleeping to pace frames, presenting
-            Logger_Write("slow second: %d fps, %d%% busy, %d%% sleep, %d%% present, longest frame %d ms\n",
-                fps, busy, (int)(statSleep * 100 / elapsed), (int)(statPresent * 100 / elapsed),
-                (int)(statMaxFrame * 1000 / statFreq));
+            Logger_Write("slow second: %d fps, %d%% busy (%d%% drawing), %d%% sleep, %d%% present, longest frame %d ms\n",
+                fps, busy, (int)(statDraw * 100 / elapsed), (int)(statSleep * 100 / elapsed),
+                (int)(statPresent * 100 / elapsed), (int)(statMaxFrame * 1000 / statFreq));
         }
         statFrames = 0;
         statBusy = 0;
         statSleep = 0;
         statPresent = 0;
+        statDraw = 0;
         statMaxFrame = 0;
         statSecondStart = now;
     }
@@ -126,6 +154,10 @@ static void statFrameBegin() {
     statBusyDone = false;
 }
 
+// SDL waits for the previous frame's flip (at the screen refresh) by checking and then
+// sleeping 200 us, again and again (statMeasureSleep logs how long that sleep really is).
+// Checking without sleeping instead (yielding) made RPCS3 run at 20 fps: the flip there only
+// completes while the thread sleeps. So SDL's wait is left as it is.
 static void statPresentFrame() {
     Uint64 t = SDL_GetPerformanceCounter();
     SDL_RenderPresent(renderer);
@@ -135,7 +167,9 @@ static void statPresentFrame() {
 // call when the picture is ready, before presenting it
 static void statFrameReady() {
     if (!statBusyDone && statFreq != 0) {
-        statBusy += SDL_GetPerformanceCounter() - statFrameStart;
+        Uint64 now = SDL_GetPerformanceCounter();
+        statBusy += now - statFrameStart;
+        if (statDrawStart > statFrameStart) statDraw += now - statDrawStart;
         statBusyDone = true;
     }
 }
@@ -459,6 +493,7 @@ void _changeStretch(StretchOption newStretch){
 #ifdef __PS3__
     Logger_Write("picture %dx%d at %d,%d in %dx%d\n", DestR.w, DestR.h, DestR.x, DestR.y,
         _windowWidth, _windowHeight);
+    screenClearsLeft = 3;  // black borders around the new picture, in both screen buffers
 #endif
 
     SrcR.x = 0;
@@ -678,8 +713,17 @@ void Host::waitForTargetFps(){
 
 void Host::drawFrame(uint8_t* picoFb, uint8_t* screenPaletteMap, uint8_t drawMode){
     //clear screen to all black
+#ifdef __PS3__
+    statDrawStart = SDL_GetPerformanceCounter();
+    if (screenClearsLeft > 0) {
+        screenClearsLeft--;
+        SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
+        SDL_RenderClear(renderer);
+    }
+#else
     SDL_SetRenderDrawColor(renderer, 0, 0, 0, 0);
     SDL_RenderClear(renderer);
+#endif
 
     SDL_LockTexture(texture, NULL, &pixels, &pitch);
 
