@@ -150,6 +150,7 @@ bool _initializeLuaState(lua_State* luaState) {
     lua_register(luaState, "run", run);
     lua_register(luaState, "extcmd", extcmd);
     lua_register(luaState, "_set_fps", setFps);
+    lua_register(luaState, "__setcartfps", setcartfps);
 
     //rng
     lua_register(luaState, "rnd", rnd);
@@ -759,6 +760,7 @@ void Vm::CloseCart() {
 
     Logger_Write("resetting state\n");
     _targetFps = 60;
+    _cartFps = 60;
     _picoFrameCount = 0;
 }
 
@@ -868,6 +870,14 @@ void Vm::GameLoop() {
     {
         //shouldn't need to set this every frame
         //_host->setTargetFps(_targetFps);
+#ifdef __PS3__
+        // A 30 fps cart steps twice per host frame, at 30 frames a second: the step that
+        // runs _update and _draw then has the whole 1/30 s, like in PICO-8, instead of
+        // having to fit in one 60 Hz refresh. Celeste Classic 2 needs a bit more than that
+        // on a PS3; every frame that missed its refresh slowed the whole game down.
+        int hostFps = _cartFps;
+        _host->setTargetFps(hostFps);
+#endif
 
         //is this better at the end of the loop?
         _host->waitForTargetFps();
@@ -881,6 +891,11 @@ void Vm::GameLoop() {
         //then we don't need to pass them in here
         //UpdateAndDraw();
         Step();
+#ifdef __PS3__
+        if (hostFps == 30) {
+            Step();
+        }
+#endif
 
         uint8_t* picoFb = GetPicoInteralFb();
         uint8_t* screenPaletteMap = GetScreenPaletteMap();
@@ -1405,6 +1420,14 @@ void Vm::vm_reset(){
     _graphics->color();
     _graphics->clip();
     _graphics->pal();
+}
+
+int Vm::GetCartFps(){
+    return _cartFps;
+}
+
+void Vm::SetCartFps(int fps){
+    _cartFps = fps == 30 ? 30 : 60;
 }
 
 void Vm::setTargetFps(int targetFps){

@@ -461,7 +461,7 @@ local picofuncnames = {
     resume = 1, reboot = 1, dir = 1, ls = 1, flip = 1, mapdraw = 1, menuitem = 1,
     cstore = 1, _set_fps = 1,
     -- fake-08 internal
-    __ispaused = 1, __resetcart = 1, __loaddefaultcart = 1, __loadsettingscart = 1,
+    __ispaused = 1, __setcartfps = 1, __resetcart = 1, __loaddefaultcart = 1, __loadsettingscart = 1,
     __listcarts = 1, __listdirs = 1, __cd = 1, __pwd = 1,
     __getbioserror = 1, __getsetting = 1, __setsetting = 1, __loadlabel = 1,
     __cartinfo = 1, __menuswitchp = 1, __biosstate = 1
@@ -543,6 +543,7 @@ function __z8_run_cart(cart_code)
         if _update or _update60 or _draw then
             while true do
                 if _update60 then
+                    __setcartfps(60)
                     _update_buttons()
                     -- the pause menu opens before this frame's _update: the cart
                     -- stops where it was, like in pico-8, and doesn't draw a frame
@@ -550,6 +551,7 @@ function __z8_run_cart(cart_code)
                     if (__ispaused()) yield()
                     _update60()
                 else
+                    __setcartfps(30)
                     yield() -- yield each other frame for 30fps
                     _update_buttons()
                     if (__ispaused()) yield()

@@ -302,6 +302,26 @@ TEST_CASE("Loading and running carts") {
 
         vm->CloseCart();
     }
+    SUBCASE("the glue tells the vm whether the cart runs at 30 or 60 fps"){
+        vm->LoadCart("fps30test.p8", false);
+        vm->vm_run();
+        for (int i = 0; i < 4; i++) {
+            vm->Step();
+        }
+        CHECK(vm->GetCartFps() == 30);
+        // two steps per pico frame at 30 fps: 4 steps, 2 updates
+        CHECK(vm->ExecuteLua("function fps30updates() return updates == 2 end", "fps30updates"));
+
+        vm->LoadCart("pausetest.p8", false);
+        CHECK(vm->GetCartFps() == 60);
+        vm->vm_run();
+        for (int i = 0; i < 4; i++) {
+            vm->Step();
+        }
+        CHECK(vm->GetCartFps() == 60);
+
+        vm->CloseCart();
+    }
     SUBCASE("settings cart runs"){
         vm->LoadCart("__FAKE08-SETTINGS.p8", false);
         vm->vm_run();

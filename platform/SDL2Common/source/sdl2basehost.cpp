@@ -81,9 +81,12 @@ extern CSimpleIniA settingsIni;   // hostCommonFunctions.cpp
 // how busy each frame was: the time from the end of the wait for the frame until the
 // picture is ready (running the cart, then building the picture, CRT filter included),
 // as a share of the time that passed. Presenting isn't counted: it waits for vsync.
-// Seconds below 58 fps or above 90% busy are written to the log, shown or not.
+// Seconds 2 fps below the target (60, or 30 for 30 fps carts) or above 90% busy are written
+// to the log, shown or not.
 // ---------------------------------------------------------------------------------------------
 bool showFps = false;
+static int pacingFps = 60;          // frames a second asked for: 60, or 30 for 30 fps carts
+static int pacingRemainder = 0;     // ms left over from 1000 / fps, added a ms at a time
 static Uint64 statFreq = 0;
 static Uint64 statFrameStart = 0;   // when the wait for this frame ended
 static Uint64 statSecondStart = 0;
@@ -136,7 +139,7 @@ static void statFrameBegin() {
         int fps = (int)((statFrames * statFreq + elapsed / 2) / elapsed);
         int busy = (int)(statBusy * 100 / elapsed);
         snprintf(statText, sizeof statText, "%d %d%%", fps, busy);
-        if (fps < 58 || busy > 90) {
+        if (fps < pacingFps - 2 || busy > 90) {
             // where the rest of the time went: sleeping to pace frames, presenting
             Logger_Write("slow second: %d fps, %d%% busy (%d%% drawing), %d%% sleep, %d%% present, longest frame %d ms\n",
                 fps, busy, (int)(statDraw * 100 / elapsed), (int)(statSleep * 100 / elapsed),
@@ -634,6 +637,9 @@ void Host::oneTimeCleanup(){
 
 void Host::setTargetFps(int targetFps){
     targetFrameTimeMs = 1000 / targetFps;
+#ifdef __PS3__
+    pacingFps = targetFps;
+#endif
 }
 
 void Host::changeStretch(){
@@ -689,6 +695,15 @@ void Host::waitForTargetFps(){
     now_time = SDL_GetTicks();
     frame_time = now_time - last_time;
 	last_time = now_time;
+#ifdef __PS3__
+    // 1000 / fps in whole ms on average (33, 33, 34 for 30 fps), not always rounded down
+    uint32_t targetFrameTimeMs = ::targetFrameTimeMs;
+    pacingRemainder += 1000 % pacingFps;
+    if (pacingRemainder >= pacingFps) {
+        pacingRemainder -= pacingFps;
+        targetFrameTimeMs++;
+    }
+#endif
 
 
 	//sleep for remainder of time

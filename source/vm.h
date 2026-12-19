@@ -40,6 +40,7 @@ class Vm {
 
     bool _cartChangeQueued;
     bool _pauseMenu;
+    int _cartFps = 60;
     // extcmd("pause") opens the pause menu at the start of the next frame
     bool _pauseRequested;
     bool _clearInputOnResume;
@@ -95,6 +96,9 @@ class Vm {
     void QueueCartChange(const unsigned char* cartData, size_t size);
 
     int GetTargetFps();
+    // 30 or 60: whether the running cart's main loop is _update60 or not (the glue says)
+    int GetCartFps();
+    void SetCartFps(int fps);
 
     int GetFrameCount();
 

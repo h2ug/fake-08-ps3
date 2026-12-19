@@ -1392,6 +1392,12 @@ int reset(lua_State *L) {
     return 0;
 }
 
+int setcartfps(lua_State *L){
+    _vmForLuaApi->SetCartFps(lua_tointeger(L, 1));
+
+    return 0;
+}
+
 int setFps(lua_State *L){
     //_vmForLuaApi->setTargetFps(lua_tointeger(L, 1));
 
