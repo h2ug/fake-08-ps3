@@ -238,11 +238,15 @@ static int pico8_tonum(lua_State *l) {
             char const *s = lua_tostring(l, 1);
             uint16_t flags = lua_gettop(l) >= 2 ? lua_tointeger(l, 2) : 0;
             if (flags & 0x1) {
+                // at most 8 hex digits, and terminate the copy: strtol used to read past
+                // the digits into whatever was on the stack (wrong numbers on the PS3)
                 char buffer[9];
-                for (size_t i = 0; s[i] != '\0'; ++i) {
-                    buffer[i] = isxdigit(s[i]) ? s[i] : '0';
+                size_t i = 0;
+                for (; s[i] != '\0' && i < 8; ++i) {
+                    buffer[i] = isxdigit((unsigned char)s[i]) ? s[i] : '0';
                 }
-                uint32_t bits = strtol(buffer, NULL, 16);
+                buffer[i] = '\0';
+                uint32_t bits = strtoul(buffer, NULL, 16);
                 if (flags & 0x2) bits >>= 16;
                 lua_pushnumber(l, (lua_Number)bits);
                 return 1;
