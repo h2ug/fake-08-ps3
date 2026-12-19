@@ -52,6 +52,7 @@ bool _initializeLuaState(lua_State* luaState) {
     lua_register(luaState, "__cd", cd);
     lua_register(luaState, "__pwd", pwd);
     lua_register(luaState, "__getbioserror", getbioserror);
+    lua_register(luaState, "__carterror", carterror);
     lua_register(luaState, "__loaddefaultcart", loaddefaultcart);
     lua_register(luaState, "__loadsettingscart", loadsettingscart);
     lua_register(luaState, "__togglepausemenu", togglepausemenu);
@@ -454,7 +455,10 @@ bool Vm::LoadCart(std::string filename, bool loadBiosOnFail){
     Cart *cart = new Cart(filename, cartDir);
     Logger_Write("Cart Constructor called\n");
 
-    _cartLoadError = cart->LoadError;
+    // the cart menu is loaded to show the last cart's error: keep it
+    if (filename != DefaultCartName || cart->LoadError.length() > 0) {
+        _cartLoadError = cart->LoadError;
+    }
 
     // If cart has a load error (file not found, etc.), load default cart with error
     if (cart->LoadError.length() > 0) {
@@ -758,6 +762,12 @@ void Vm::CloseCart() {
     _picoFrameCount = 0;
 }
 
+void Vm::CartError(std::string message){
+    Logger_Write("cart error: %s\n", message.c_str());
+    QueueCartChange(DefaultCartName);
+    _cartLoadError = message;
+}
+
 void Vm::QueueCartChange(std::string filename){
     _nextCartKey = filename;
     _nextCartData = nullptr;
@@ -842,6 +852,10 @@ bool Vm::ChangeDirectory(string dir){
 
 string Vm::GetCurrentDirectory(){
     return _host->getCartDirectory();
+}
+
+void Vm::ClearBiosError() {
+    _cartLoadError = "";
 }
 
 string Vm::GetBiosError() {

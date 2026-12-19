@@ -101,6 +101,7 @@ int pwd(lua_State *L);
 
 int getbioserror(lua_State *L);
 int loaddefaultcart(lua_State *L);
+int carterror(lua_State *L);
 int loadsettingscart(lua_State *L);
 int togglepausemenu(lua_State *L);
 int ispaused(lua_State *L);

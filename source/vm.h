@@ -90,6 +90,8 @@ class Vm {
     void CloseCart();
 
     void QueueCartChange(string newcart);
+    // the running cart stopped with this Lua error: log it, show it in the cart menu
+    void CartError(string message);
     void QueueCartChange(const unsigned char* cartData, size_t size);
 
     int GetTargetFps();
@@ -104,6 +106,7 @@ class Vm {
     bool ChangeDirectory(string dir);
     string GetCurrentDirectory();
     string GetBiosError();
+    void ClearBiosError();
 
     bool ExecuteLua(string luaString, string callbackFunction);
 

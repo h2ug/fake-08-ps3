@@ -1456,10 +1456,19 @@ int pwd(lua_State *L) {
 
 int getbioserror(lua_State *L) {
     string error = _vmForLuaApi->GetBiosError();
+    // the cart menu shows it once, not again every time it opens
+    _vmForLuaApi->ClearBiosError();
 
     lua_pushstring(L, error.c_str());
 
     return 1;
+}
+
+int carterror(lua_State *L) {
+    const char *message = lua_tostring(L, 1);
+    _vmForLuaApi->CartError(message ? message : "error in cart");
+
+    return 0;
 }
 
 int loaddefaultcart(lua_State *L) {

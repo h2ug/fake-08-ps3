@@ -271,6 +271,37 @@ TEST_CASE("Loading and running carts") {
 
         vm->CloseCart();
     }
+    SUBCASE("missing table fields are nil, not globals of the same name"){
+        vm->LoadCart("envfallbacktest.p8", false);
+        vm->vm_run();
+        vm->Step();
+
+        CHECK(vm->GetBiosError() == "");
+        CHECK(vm->CurrentCartFilename() == "carts/envfallbacktest.p8");
+        CHECK(vm->ExecuteLua(
+            "function envFallbackMessages()\n"
+            " for m in all(msgs) do printh(\"envfallback fail \" .. m) end\n"
+            " return fails == 0\n"
+            "end\n",
+            "envFallbackMessages"));
+
+        vm->CloseCart();
+    }
+    SUBCASE("a runtime error goes back to the cart menu and shows it there"){
+        vm->LoadCart("runtimeerrortest.p8", false);
+        vm->vm_run();
+        for (int i = 0; i < 5 && vm->CurrentCartFilename() != "__FAKE08-DEFAULT.p8"; i++) {
+            vm->Step();
+        }
+
+        CHECK(vm->CurrentCartFilename() == "__FAKE08-DEFAULT.p8");
+        // waiting for the menu (it takes it once, to show it)
+        CHECK(vm->GetBiosError().find("attempt to perform arithmetic on field 'timer'") != std::string::npos);
+        vm->Step();
+        CHECK(vm->GetBiosError() == "");
+
+        vm->CloseCart();
+    }
     SUBCASE("settings cart runs"){
         vm->LoadCart("__FAKE08-SETTINGS.p8", false);
         vm->vm_run();

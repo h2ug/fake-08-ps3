@@ -635,8 +635,8 @@ function __z8_tick()
         __z8_stopped = false -- FIXME: what now?
     elseif not ret then
         printh(tostr(err))
-        -- Return to menu on error
-        __loaddefaultcart()
+        -- Return to menu on error, and show it there (and in the log)
+        __carterror(tostr(err))
         return -1
     end
     return 0
