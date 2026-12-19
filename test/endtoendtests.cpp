@@ -248,6 +248,29 @@ TEST_CASE("Loading and running carts") {
 
         vm->CloseCart();
     }
+    SUBCASE("values in memory keep pico-8's little-endian byte order"){
+        vm->LoadCart("byteordertest.p8", false);
+        vm->vm_run();
+        vm->Step();
+
+        CHECK(vm->GetBiosError() == "");
+        CHECK(vm->CurrentCartFilename() == "carts/byteordertest.p8");
+        auto ram = vm->getPicoRam();
+        CHECK(ram->data[0x9000] == 0);
+        // the raw bytes, which the cart itself can't see wrongly
+        CHECK(ram->data[0x5f28] == 0); // camera reset to 0,0 at the end
+        ram->drawState.camera_x = 0x1234;
+        CHECK(ram->data[0x5f28] == 0x34);
+        CHECK(ram->data[0x5f29] == 0x12);
+        CHECK(vm->ExecuteLua(
+            "function byteOrderMessages()\n"
+            " for m in all(msgs) do printh(\"byteorder fail \" .. m) end\n"
+            " return #msgs == 0\n"
+            "end\n",
+            "byteOrderMessages"));
+
+        vm->CloseCart();
+    }
     SUBCASE("settings cart runs"){
         vm->LoadCart("__FAKE08-SETTINGS.p8", false);
         vm->vm_run();

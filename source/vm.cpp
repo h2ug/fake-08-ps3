@@ -259,6 +259,7 @@ Vm::Vm(
     _memory = memory;
 
     _pauseMenu = false;
+    _pauseRequested = false;
     _clearInputOnResume = false;
     memset(_drawStateCopy, 0, sizeof(drawState_t));
     
@@ -502,14 +503,14 @@ bool Vm::LoadCart(const unsigned char* cartData, size_t size, bool loadBiosOnFai
 
 void Vm::togglePauseMenu(){
     _input->SetState(0, 0);
-    if (_memory->drawState.suppressPause) {    
-        _memory->drawState.suppressPause = 0;
-        return;
-    }
 
     _pauseMenu = !_pauseMenu;
 
     if (_pauseMenu){
+        // the menu opens on "continue", not where it was left last time
+        lua_pushinteger(_luaState, 0);
+        lua_setglobal(_luaState, "__f08_menu_selected");
+
         //save old draw state
         //0x5f00-0x5f3f - 64 bytes
         memcpy(_drawStateCopy, &_memory->drawState, 64);
@@ -763,6 +764,7 @@ void Vm::QueueCartChange(std::string filename){
     _nextCartSize = 0;
     _cartChangeQueued = true;
     _pauseMenu = false;
+    _pauseRequested = false;
     _clearInputOnResume = true;
     _audio->setPaused(false);
 }
@@ -773,6 +775,7 @@ void Vm::QueueCartChange(const unsigned char* cartData, size_t size){
     _nextCartSize = size;
     _cartChangeQueued = true;
     _pauseMenu = false;
+    _pauseRequested = false;
     _clearInputOnResume = true;
     _audio->setPaused(false);
 }
@@ -1150,9 +1153,9 @@ void Vm::vm_memcpy(int destaddr, int sourceaddr, int len){
 
 void Vm::update_prng()
 {
-    uint32_t* rngState = _memory->hwState.rngState;
+    le_t<uint32_t>* rngState = _memory->hwState.rngState;
     rngState[1] = rngState[0] + ((rngState[1] >> 16) | (rngState[1] << 16));
-    rngState[0] += rngState[1];
+    rngState[0] = rngState[0] + rngState[1];
 }
 
 fix32 Vm::api_rnd()
@@ -1170,7 +1173,7 @@ fix32 Vm::api_rnd(fix32 in_range)
 
 void Vm::api_srand(fix32 seed)
 {
-    uint32_t* rngState = _memory->hwState.rngState;
+    le_t<uint32_t>* rngState = _memory->hwState.rngState;
     rngState[0] = seed ? seed.bits() : 0xdeadbeef;
     rngState[1] = rngState[0] ^ 0xbead29ba;
     for (int i = 0; i < 32; ++i) {
@@ -1181,6 +1184,7 @@ void Vm::api_srand(fix32 seed)
 void Vm::update_buttons() {
     //get button states from hardware
     auto inputState = _host->scanInput();
+
     
     // If we just resumed from pause menu, clear input so the button press
     // that closed the menu doesn't get passed to the cart.
@@ -1195,7 +1199,16 @@ void Vm::update_buttons() {
         _input->SetKeyboard(false, "");
         return;
     }
-    
+
+    // the cart asked for the pause menu (extcmd("pause")) during the last frame
+    if (_pauseRequested) {
+        _pauseRequested = false;
+        if (!_pauseMenu) {
+            togglePauseMenu();
+            return;
+        }
+    }
+
     _input->SetState(inputState.KDown, inputState.KHeld, inputState.otherPlayersHeld);
     if (_memory->drawState.devkitMode) {
         _input->SetMouse(inputState.mouseX, inputState.mouseY, inputState.mouseBtnState);
@@ -1206,9 +1219,16 @@ void Vm::update_buttons() {
         _input->SetKeyboard(false,"");
     }
 
-    // Check for pause button (bit 6 / 0x40)
+    // Check for pause button (bit 6 / 0x40). A cart that set 0x5f30 handles this one
+    // press itself, like in PICO-8: no menu, and btnp(6) is true for the cart (picohot
+    // then calls extcmd("pause") itself, in its game but not in its own menus).
     if (_input->btnp(6)) {
-        togglePauseMenu();
+        if (!_pauseMenu && _memory->drawState.suppressPause) {
+            _memory->drawState.suppressPause = 0;
+        }
+        else {
+            togglePauseMenu();
+        }
     }
 }
 
@@ -1326,7 +1346,9 @@ void Vm::vm_extcmd(std::string cmd){
         QueueCartChange(CurrentCartFilename());
     }
     else if (cmd == "pause") {
-        togglePauseMenu();
+        // not now: the cart is in the middle of its frame. 0x5f30 doesn't stop this one,
+        // it only stops the pause button.
+        _pauseRequested = true;
     }
     else if (cmd == "shutdown") {
         QueueCartChange(DefaultCartName);

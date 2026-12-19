@@ -1143,14 +1143,29 @@ int poke(lua_State *L) {
     return 0;
 }
 
+// how many values peek2/peek4(addr, n) return: n values, each one width bytes after the last
+static int peekCount(lua_State *L) {
+    int numToReturn = 1;
+    if (lua_gettop(L) > 1) {
+        int tmpNumToReturn = lua_tonumber(L,2);
+        if (tmpNumToReturn > 0) {
+            numToReturn = tmpNumToReturn > 8192 ? 8192 : tmpNumToReturn;
+        }
+    }
+    lua_checkstack(L, numToReturn);
+    return numToReturn;
+}
+
 int peek2(lua_State *L) {
     uint16_t addr = (uint16_t)lua_tointeger(L,1);
+    int numToReturn = peekCount(L);
 
-    int16_t val = _vmForLuaApi->vm_peek2(addr);
+    for(int i = 0; i < numToReturn; i++) {
+        int16_t val = _vmForLuaApi->vm_peek2((uint16_t)(addr + 2 * i));
+        lua_pushinteger(L, val);
+    }
 
-    lua_pushinteger(L, val);
-
-    return 1;
+    return numToReturn;
 }
 
 int poke2(lua_State *L) {
@@ -1168,7 +1183,8 @@ int poke2(lua_State *L) {
     if (numArgs > 2) {
         for(int i = 1; i <= (numArgs - 2); i++) {
             val = lua_tonumber(L, 2 + i);
-            _vmForLuaApi->vm_poke2(dest + i, (int16_t)val);
+            // like pico-8: each value 2 bytes after the last
+            _vmForLuaApi->vm_poke2(dest + 2 * i, (int16_t)val);
         }
     }
 
@@ -1177,12 +1193,14 @@ int poke2(lua_State *L) {
 
 int peek4(lua_State *L) {
     uint16_t addr = (uint16_t)lua_tointeger(L,1);
+    int numToReturn = peekCount(L);
 
-    fix32 val = _vmForLuaApi->vm_peek4(addr);
+    for(int i = 0; i < numToReturn; i++) {
+        fix32 val = _vmForLuaApi->vm_peek4((uint16_t)(addr + 4 * i));
+        lua_pushnumber(L, val);
+    }
 
-    lua_pushnumber(L, val);
-
-    return 1;
+    return numToReturn;
 }
 
 int poke4(lua_State *L) {
@@ -1200,7 +1218,8 @@ int poke4(lua_State *L) {
     if (numArgs > 2) {
         for(int i = 1; i <= (numArgs - 2); i++) {
             val = lua_tonumber(L, 2 + i);
-            _vmForLuaApi->vm_poke4(dest + i, val);
+            // like pico-8: each value 4 bytes after the last
+            _vmForLuaApi->vm_poke4(dest + 4 * i, val);
         }
     }
 

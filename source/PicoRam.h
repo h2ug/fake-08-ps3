@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <type_traits>
 #include <cstring> 
 #include <string>
 #include "filter.h"
@@ -176,6 +178,30 @@ struct audioState_t {
     sfxChannel _sfxChannels[4];
 };
 
+// A number kept in PICO-8 memory in PICO-8's byte order (little-endian) on every CPU.
+// Carts read these fields with peek2/peek4 (Celeste Classic 2 reads the camera with
+// peek2(0x5f28)): a plain int16_t is stored the other way round on big-endian
+// machines such as the PS3, and those carts then get nonsense.
+template <typename T>
+struct le_t {
+    uint8_t b[sizeof(T)];
+
+    operator T() const {
+        typename std::make_unsigned<T>::type v = 0;
+        for (size_t i = 0; i < sizeof(T); i++) {
+            v |= (typename std::make_unsigned<T>::type)b[i] << (8 * i);
+        }
+        return (T)v;
+    }
+    le_t& operator=(T value) {
+        typename std::make_unsigned<T>::type v = value;
+        for (size_t i = 0; i < sizeof(T); i++) {
+            b[i] = (uint8_t)(v >> (8 * i));
+        }
+        return *this;
+    }
+};
+
 struct drawState_t {
     uint8_t drawPaletteMap[16];
 	uint8_t screenPaletteMap[16];
@@ -192,8 +218,8 @@ struct drawState_t {
     uint8_t text_x;
 	uint8_t text_y;
 
-    int16_t camera_x;
-	int16_t camera_y;
+    le_t<int16_t> camera_x;
+	le_t<int16_t> camera_y;
 
     uint8_t drawMode;
 
@@ -222,8 +248,8 @@ struct drawState_t {
     uint8_t tlineMapXOffset;
     uint8_t tlineMapYOffset;
 
-    int16_t line_x;
-    int16_t line_y;
+    le_t<int16_t> line_x;
+    le_t<int16_t> line_y;
 };
 
 
@@ -238,7 +264,7 @@ struct hwState_t {
     //0x5f43
     uint8_t lowpass;
     //0x5f44..0x5f4b
-    uint32_t rngState[2];
+    le_t<uint32_t> rngState[2];
     //0x5f4c..0x5f53
     uint8_t buttonStates[8];
     //0x5f54
@@ -273,6 +299,13 @@ struct hwState_t {
     uint8_t gpioPins[128];
 
 };
+// 0x5f00..0x5f3f and 0x5f40..0x5fff: the fields above must stay at their addresses
+static_assert(sizeof(drawState_t) == 0x40, "draw state must be 64 bytes");
+static_assert(offsetof(drawState_t, camera_x) == 0x28, "camera must be at 0x5f28");
+static_assert(offsetof(drawState_t, line_x) == 0x3c, "line end must be at 0x5f3c");
+static_assert(sizeof(hwState_t) == 0xc0, "hardware state must be 192 bytes");
+static_assert(offsetof(hwState_t, rngState) == 0x04, "rng state must be at 0x5f44");
+
 
 
 
