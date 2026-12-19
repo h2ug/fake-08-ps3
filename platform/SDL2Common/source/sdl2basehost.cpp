@@ -332,12 +332,22 @@ void _changeStretch(StretchOption newStretch){
 #ifdef __PS3__
     _screenWidth = _screenWidth * screenSizeW / 100;
     _screenHeight = _screenHeight * screenSizeH / 100;
+    // The picture goes to the RSX's scaled-image blit as is. The screen size sliders made
+    // odd sizes and positions possible (475 wide at x 123 on a 480 TV), and a real PS3 froze
+    // on the first frame drawn like that. Keep sizes to multiples of 8, as every size before
+    // the sliders was (TV modes are too, so the centred position is a multiple of 4).
+    _screenWidth = _screenWidth >= 8 ? _screenWidth & ~7 : 8;
+    _screenHeight = _screenHeight >= 8 ? _screenHeight & ~7 : 8;
 #endif
 
     DestR.x = _windowWidth / 2 - _screenWidth / 2;
     DestR.y = _windowHeight / 2 - _screenHeight / 2;
     DestR.w = _screenWidth;
     DestR.h = _screenHeight;
+#ifdef __PS3__
+    Logger_Write("picture %dx%d at %d,%d in %dx%d\n", DestR.w, DestR.h, DestR.x, DestR.y,
+        _windowWidth, _windowHeight);
+#endif
 
     SrcR.x = 0;
     SrcR.y = 0;

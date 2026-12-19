@@ -139,6 +139,7 @@ Host::Host(int windowWidth, int windowHeight)
         w = current.w;
         h = current.h;
     }
+    Logger_Write("TV mode %dx%d\n", w, h);
 
     setPlatformParams(
         windowWidth  ? windowWidth  : w,

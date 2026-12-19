@@ -233,7 +233,9 @@ end
 
 function _update60()
 	-- r3 can switch the crt filter while this menu is open
-	if settings['crt'] > 0 then
+	-- (every 15 frames: each __getsetting call writes to the log)
+	crtpoll = ((crtpoll or 0) + 1) % 15
+	if settings['crt'] > 0 and crtpoll == 0 then
 		settings['crt'] = __getsetting('crt') + 1
 		if cvariable == 'crt' and inoption then
 			cvalue = settings['crt']
