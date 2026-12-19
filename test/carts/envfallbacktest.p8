@@ -41,6 +41,17 @@ function with_upvalue_env()
 end
 check("_ENV =", with_upvalue_env())
 
+-- _ENV as a parameter (shrinko8 output) and as a loop variable
+function with_env_param(p, _ENV)
+	return x == 3 and collected ~= nil and p == 1
+end
+check("_ENV param", with_env_param(1, bullet))
+local seen = 0
+for _ENV in all({bullet}) do
+	if (x == 3 and collected ~= nil) seen += 1
+end
+check("for _ENV", seen == 1)
+
 function _draw()
 	cls(fails == 0 and 3 or 8)
 	print(fails == 0 and "env fallback ok" or fails .. " failed", 4, 4, 7)
