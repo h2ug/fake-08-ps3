@@ -322,6 +322,25 @@ TEST_CASE("Loading and running carts") {
 
         vm->CloseCart();
     }
+    SUBCASE("flip() waits for the next 30 fps frame, or 60 fps with _update60"){
+        vm->LoadCart("flip30test.p8", false);
+        vm->vm_run();
+        for (int i = 0; i < 8; i++) {
+            vm->Step();
+        }
+        CHECK(vm->GetCartFps() == 30);
+        CHECK(vm->ExecuteLua("function flipframes() return frames == 4 end", "flipframes"));
+
+        vm->LoadCart("flip60test.p8", false);
+        vm->vm_run();
+        for (int i = 0; i < 8; i++) {
+            vm->Step();
+        }
+        CHECK(vm->GetCartFps() == 60);
+        CHECK(vm->ExecuteLua("function flipframes() return frames == 8 end", "flipframes"));
+
+        vm->CloseCart();
+    }
     SUBCASE("settings cart runs"){
         vm->LoadCart("__FAKE08-SETTINGS.p8", false);
         vm->vm_run();

@@ -400,7 +400,18 @@ ls = dir
 
 function flip()
     _update_buttons()
-    yield()
+    -- like pico-8: wait for the next 30 fps frame (two 60 Hz steps), or the next 60 fps frame
+    -- in a cart with _update60. Carts that run their own loop with flip() used to go twice
+    -- as fast as in pico-8.
+    local sandbox = __cart_sandbox
+    if sandbox and rawget(sandbox, "_update60") then
+        __setcartfps(60)
+        yield()
+    else
+        __setcartfps(30)
+        yield()
+        yield()
+    end
 end
 
 -- Load a cart from file or URL
