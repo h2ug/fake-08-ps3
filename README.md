@@ -42,7 +42,9 @@ Two or more players: each controller you connect is the next player (the first o
 - Settings, saves and the log are in `/dev_hdd0/pico8/`.
 - The mouse cursor speed can be changed in the pause menu: "exit to settings" > input > cursor speed.
 - If your TV cuts off the edges of the picture (common on CRTs), make it smaller in "exit to settings" > video > screen size: width and height go from 70% to 100%.
-- Tested on a real PS3 (HEN 4.91) and in RPCS3.
+- To see how fast a game runs, turn on "exit to settings" > video > show fps. It shows frames per second and how busy the PS3 is; under 100% means it keeps up. Most PICO-8 games run at 30 frames a second (that's their normal speed, as in PICO-8), the rest at 60.
+- If a game crashes, FAKE-08 goes back to the cart menu and shows the error. It's also written to the log.
+- Tested on a real PS3 (HEN 4.91) and in RPCS3, with Celeste, Celeste Classic 2, picohot, a FNAF fan game and more.
 
 ## Credits and notices
 
