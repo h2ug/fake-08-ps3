@@ -523,6 +523,25 @@ void luaV_finishOp (lua_State *L) {
 #endif
 
 
+
+/* PICO-8 compatibility: a name read through a replaced _ENV that the new _ENV
+   doesn't have comes from the cart's globals (see OP_GETTABUP) */
+static int pico8_isenvname (lua_State *L, TString *name) {
+  return name != NULL && eqshrstr(name, luaS_newliteral(L, LUA_ENV));
+}
+
+static void pico8_envfallback (lua_State *L, StkId ra, const TValue *key) {
+  Table *reg = hvalue(&G(L)->l_registry);
+  TString *sandboxKey = luaS_newliteral(L, "__PICO8_SANDBOX");
+  const TValue *sandbox = luaH_getstr(reg, sandboxKey);
+  if (ttistable(sandbox)) {
+    const TValue *sandboxRes = luaH_get(hvalue(sandbox), key);
+    if (!ttisnil(sandboxRes)) {
+      setobj2s(L, ra, sandboxRes);
+    }
+  }
+}
+
 #define RA(i)	(base+GETARG_A(i))
 /* to be used after possible stack reallocation */
 #define RB(i)	check_exp(getBMode(GET_OPCODE(i)) == OpArgR, base+GETARG_B(i))
@@ -645,32 +664,24 @@ void luaV_execute (lua_State *L) {
         // an allowlist or something. Again, not really sure, don't really love this 
         // solution, but I guess it works for now.
         // Note that this was observed in Jan 2026, PICO-8 version 0.2.7, Ex-Terra dated 2024-09-23 fucntion called draw_gbullets_old
-        if (ttisnil(ra) && ttisstring(RKC(i))) {
-          Table *reg = hvalue(&G(L)->l_registry);
-          TString *sandboxKey = luaS_newliteral(L, "__PICO8_SANDBOX");
-          const TValue *sandbox = luaH_getstr(reg, sandboxKey);
-          if (ttistable(sandbox)) {
-            const TValue *sandboxRes = luaH_get(hvalue(sandbox), RKC(i));
-            if (!ttisnil(sandboxRes)) {
-              setobj2s(L, ra, sandboxRes);
-            }
-          }
-        }
+        // Only through an upvalue named _ENV: any other upvalue table (a local of
+        // an enclosing function) is read with this opcode too, and t.collected must
+        // not turn into the cart's global collected (Celeste Classic 2 crashed).
+        ra = RA(i);
+        if (ttisnil(ra) && ttisstring(RKC(i)) && pico8_isenvname(L, cl->p->upvalues[b].name))
+          pico8_envfallback(L, ra, RKC(i));
       )
       vmcase(OP_GETTABLE,
         Protect(luaV_gettable(L, RB(i), RKC(i), ra));
-        // When _ENV is overridden (e.g., in a for loop), lookups use OP_GETTABLE instead of OP_GETTABUP
-        // We need to check the sandbox fallback here as well
+        // When _ENV is overridden with a local (local _ENV = t), lookups use OP_GETTABLE
+        // instead of OP_GETTABUP. We need to check the sandbox fallback here as well,
+        // but only for that local: every t.name with a constant name is this opcode.
+        ra = RA(i);
         if (ttisnil(ra) && ttisstring(RKC(i)) && ttistable(RB(i))) {
-          Table *reg = hvalue(&G(L)->l_registry);
-          TString *sandboxKey = luaS_newliteral(L, "__PICO8_SANDBOX");
-          const TValue *sandbox = luaH_getstr(reg, sandboxKey);
-          if (ttistable(sandbox)) {
-            const TValue *sandboxRes = luaH_get(hvalue(sandbox), RKC(i));
-            if (!ttisnil(sandboxRes)) {
-              setobj2s(L, ra, sandboxRes);
-            }
-          }
+          const char *local = luaF_getlocalname(cl->p, GETARG_B(i) + 1,
+                                                pcRel(ci->u.l.savedpc, cl->p));
+          if (local && strcmp(local, LUA_ENV) == 0)
+            pico8_envfallback(L, ra, RKC(i));
         }
       )
       vmcase(OP_SETTABUP,
